@@ -17,7 +17,6 @@ import { createRoot } from 'react-dom/client';
 import {
   Button,
   Flash,
-  Heading,
   Link,
   LinkButton,
   Spinner,
@@ -249,14 +248,14 @@ function ReportApp({ initial }: { initial: Page }) {
               </Button>
               <LinkButton
                 href={`/report.md${download}`}
-                download
+                download=""
                 leadingVisual={DownloadIcon}
               >
                 Markdown
               </LinkButton>
               <LinkButton
                 href={`/report.json${download}`}
-                download
+                download=""
                 leadingVisual={DownloadIcon}
               >
                 JSON
@@ -279,12 +278,18 @@ function ReportApp({ initial }: { initial: Page }) {
             >
               {audit ? 'Agent readiness of' : 'Agent readiness, compared'}
             </Text>
-            <Heading
-              as="h1"
-              sx={{ fontSize: [5, 6], lineHeight: 1.15, overflowWrap: 'anywhere' }}
+            <Text
+              as="p"
+              sx={{
+                m: 0,
+                fontSize: [5, 6],
+                fontWeight: 600,
+                lineHeight: 1.15,
+                overflowWrap: 'anywhere',
+              }}
             >
               {audit ? audit.domain : `${page.audits.length} sites`}
-            </Heading>
+            </Text>
             {audit && (
               <Link
                 href={audit.url}
