@@ -6,6 +6,16 @@
 
 # Changelog
 
+## 0.0.6
+
+- **Web report**: the audited site is the page's heading, with its address as
+  a link. **Markdown** and **JSON** download as files named after the site,
+  `agent-ready-<domain>.md` and `agent-ready-<domain>.json`
+  (`agent-ready-comparison.…` for several sites), in place of opening in the
+  browser.
+- **Docs**: how to open the report in a browser, its options (`--port`,
+  `--no-open`, `--local`, `--with`, `--out`) and what the page offers.
+
 ## 0.0.5
 
 - **`webmcp-audit <url>`**: opens a page in a headless Chrome already
