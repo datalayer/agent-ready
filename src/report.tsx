@@ -14,7 +14,15 @@
 
 import { useCallback, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Button, Flash, Link, LinkButton, Spinner, Text } from '@primer/react';
+import {
+  Button,
+  Flash,
+  Heading,
+  Link,
+  LinkButton,
+  Spinner,
+  Text,
+} from '@primer/react';
 import {
   DownloadIcon,
   LinkExternalIcon,
@@ -224,9 +232,6 @@ function ReportApp({ initial }: { initial: Page }) {
                 colorMode={logoMode}
               />
               <Text sx={{ color: 'fg.muted' }}>Agent Ready</Text>
-              <Text sx={{ fontWeight: 600 }}>
-                {audit ? audit.domain : `${page.audits.length} sites`}
-              </Text>
             </Box>
             <Box
               display="flex"
@@ -244,12 +249,14 @@ function ReportApp({ initial }: { initial: Page }) {
               </Button>
               <LinkButton
                 href={`/report.md${download}`}
+                download
                 leadingVisual={DownloadIcon}
               >
                 Markdown
               </LinkButton>
               <LinkButton
                 href={`/report.json${download}`}
+                download
                 leadingVisual={DownloadIcon}
               >
                 JSON
@@ -259,6 +266,43 @@ function ReportApp({ initial }: { initial: Page }) {
                 useStore={useReportThemeStore}
               />
             </Box>
+          </Box>
+
+          <Box mb={4} data-testid="report-subject">
+            <Text
+              sx={{
+                display: 'block',
+                color: 'fg.muted',
+                fontSize: 1,
+                mb: 1,
+              }}
+            >
+              {audit ? 'Agent readiness of' : 'Agent readiness, compared'}
+            </Text>
+            <Heading
+              as="h1"
+              sx={{ fontSize: [5, 6], lineHeight: 1.15, overflowWrap: 'anywhere' }}
+            >
+              {audit ? audit.domain : `${page.audits.length} sites`}
+            </Heading>
+            {audit && (
+              <Link
+                href={audit.url}
+                target="_blank"
+                rel="noreferrer"
+                sx={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 1,
+                  mt: 1,
+                  fontSize: 1,
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {audit.url}
+                <LinkExternalIcon size={14} />
+              </Link>
+            )}
           </Box>
 
           {problem && (

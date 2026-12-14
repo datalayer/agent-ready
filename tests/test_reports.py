@@ -180,6 +180,22 @@ def test_the_server_serves_the_page_the_reports_and_the_bundle(served):
     assert get(server.url + BUNDLE)[2] == "// the bundle"
 
 
+def test_the_reports_download_as_files_named_after_the_site(served):
+    from agent_ready.web.server import download_name
+
+    server, _ = served
+    for path, name in (
+        ("report.md", "agent-ready-example.com.md"),
+        ("report.json", "agent-ready-example.com.json"),
+    ):
+        with urllib.request.urlopen(server.url + path, timeout=5) as response:  # noqa: S310 - localhost
+            assert response.headers["Content-Disposition"] == f'attachment; filename="{name}"'
+    with urllib.request.urlopen(server.url, timeout=5) as response:  # noqa: S310 - localhost
+        assert response.headers["Content-Disposition"] is None
+    audit = server.audits[0]
+    assert download_name([audit, audit], "md") == "agent-ready-comparison.md"
+
+
 def test_the_server_audits_again_when_its_page_asks(served):
     server, scans = served
     request = urllib.request.Request(server.url + "audit", method="POST")  # noqa: S310

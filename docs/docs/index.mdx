@@ -44,17 +44,56 @@ Exit codes: 0 done, 1 under the minimum score, 2 a wrong command or address,
 ## See the report in your browser
 
 ```bash
-agent ready report https://example.com
+pip install datalayer_agent_ready
+
+agent-ready report https://example.com
 ```
 
-The report opens on a local address. It shows the score, the four layers, the
-fixes to do first with the points each adds, and every check: open one to see
-what to do, the spec, the pages that were read, and to copy a prompt for that
-fix. **Copy the prompt for your coding agent** takes the top fixes together.
-**Audit again** re-runs the audit after you publish a fix. **Markdown** and
-**JSON** download the report. Stop the server with Ctrl-C.
+One command does three things: it audits the site, starts a small server on
+your machine, and opens the report in your default browser. The terminal says
+where the page is:
 
-`agent ready report agent-ready-reports/example.com` opens a saved report.
+```text
+Web report: http://localhost:51234/  (Ctrl-C to stop)
+```
+
+The command keeps running while you read: the page is served from your
+machine, on `localhost` only, and nothing is uploaded. Press Ctrl-C in the
+terminal to stop the server; the page then stops answering.
+
+| Option | What it does |
+| --- | --- |
+| `--port 8080` | Serves on that port. Without it a free port is picked, a new one at each run. |
+| `--no-open` | Starts the server without opening a browser: open the printed address yourself (on a remote machine, forward the port first, for example `ssh -L 8080:localhost:8080 <host>`). |
+| `--local` | Runs our audit only: no external auditor is told the site's address. |
+| `--with <auditor>` | The external auditors shown beside ours (`ax` by default; `agent-ready auditors` lists them). |
+| `--out <folder>` | Where `report.md` and `report.json` are also written (`agent-ready-reports` by default). |
+
+In the page:
+
+- The score, the four layers and the fixes to do first, with the points each
+  adds. Open a check to see what to do, the spec, the pages that were read,
+  and to copy a prompt for that fix.
+- **Copy the prompt for your coding agent** takes the top fixes together.
+- **Audit again** re-runs the audit after you publish a fix, without
+  restarting the command. It is offered when the sites were audited by this
+  run, not for a saved report.
+- **Markdown** and **JSON** download the report as a file named after the
+  site: `agent-ready-example.com.md` and `agent-ready-example.com.json`
+  (`agent-ready-comparison.…` for several sites).
+
+Other ways to open it:
+
+```bash
+agent-ready report agent-ready-reports/example.com   # a saved report, no new audit
+agent-ready report https://a.example https://b.example   # several sites, on their comparison
+agent-ready audit https://example.com --open         # the terminal audit, then the page
+agent-ready report http://localhost:3000             # a site on your machine
+```
+
+If no browser can be opened, the command says so and prints the address to
+open. "The web report is not built here" appears only in a source checkout: run
+`npm install && npm run build` there once.
 
 The web report shows two readings side by side: ours (Datalayer) and ax's
 (see [Two readings](#two-readings-datalayer-and-ax)). Pass `--local` to run

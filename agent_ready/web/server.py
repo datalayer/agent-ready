@@ -13,6 +13,7 @@ the browser. The server listens on this machine only.
 from __future__ import annotations
 
 import json
+import re
 import socket
 import threading
 import time
@@ -43,6 +44,14 @@ class WebReportNotBuilt(RuntimeError):
             "From a checkout, run `npm run build` in the agent-ready folder. "
             "The markdown report does not need it."
         )
+
+
+def download_name(audits: list[Audit], extension: str) -> str:
+    """The file a report downloads as: `agent-ready-<site's domain>.<extension>`,
+    `agent-ready-comparison.<extension>` for several sites."""
+    site = audits[0].domain if len(audits) == 1 else "comparison"
+    safe = re.sub(r"[^A-Za-z0-9.-]+", "-", site).strip("-.") or "report"
+    return f"agent-ready-{safe}.{extension}"
 
 
 def find_port() -> int:
@@ -79,9 +88,14 @@ class _Handler(SimpleHTTPRequestHandler):
     server: ReportServer  # type: ignore[assignment]
     server_version = "AgentReady/" + __version__
 
-    def _send(self, body: bytes, kind: str, status: HTTPStatus = HTTPStatus.OK) -> None:
+    def _send(
+        self, body: bytes, kind: str, status: HTTPStatus = HTTPStatus.OK, *, filename: str = ""
+    ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", kind)
+        if filename:
+            # A download, under a name that says whose report it is.
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -122,14 +136,20 @@ class _Handler(SimpleHTTPRequestHandler):
                 return
             if path == "/report.json":
                 body = json.dumps(audits_data(audits), indent=2, ensure_ascii=False)
-                self._send(body.encode(), "application/json")
+                self._send(
+                    body.encode(), "application/json", filename=download_name(audits, "json")
+                )
             else:
                 text = (
                     markdown_report(audits[0])
                     if len(audits) == 1
                     else comparison_report(audits, lambda site: f"/report.md?site={quote(site)}")
                 )
-                self._send(text.encode(), "text/markdown; charset=utf-8")
+                self._send(
+                    text.encode(),
+                    "text/markdown; charset=utf-8",
+                    filename=download_name(audits, "md"),
+                )
         else:
             super().do_GET()
 
