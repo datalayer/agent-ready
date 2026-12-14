@@ -1,0 +1,41 @@
+{
+  "name": "@datalayer/agent-ready",
+  "version": "0.0.5",
+  "private": true,
+  "description": "The web report of agent-ready: a website's readiness for AI agents, in a browser.",
+  "type": "module",
+  "license": "BSD-3-Clause",
+  "homepage": "https://github.com/datalayer/agent-ready",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/datalayer/agent-ready.git"
+  },
+  "bugs": {
+    "url": "https://github.com/datalayer/agent-ready/issues"
+  },
+  "keywords": ["agent", "agent-ready", "audit", "ax", "datalayer"],
+  "scripts": {
+    "build": "npm run build:report",
+    "build:report": "vite build --config vite.report.config.ts",
+    "clean": "rimraf agent_ready/static tsconfig.tsbuildinfo",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@datalayer/primer-addons": "^1.0.62",
+    "@primer/octicons-react": "^19.42.0",
+    "@primer/react": "^37.31.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "styled-components": "^5.3.10"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.5",
+    "@vitejs/plugin-react": "^4.5.2",
+    "rimraf": "^5.0.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.6",
+    "vite-plugin-treat-umd-as-commonjs": "^0.1.4"
+  }
+}

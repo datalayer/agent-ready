@@ -1,0 +1,129 @@
+# Copyright (c) 2025-2026 Datalayer, Inc.
+#
+# BSD 3-Clause License
+
+[build-system]
+requires = ["hatchling~=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "datalayer_agent_ready"
+description = "Measure and improve a website's readiness for AI agents."
+authors = [{ name = "Datalayer", email = "info@datalayer.io" }]
+dynamic = ["version"]
+readme = "README.md"
+requires-python = ">=3.10"
+keywords = ["AI", "Agents", "Agent readiness", "AX", "Audit", "llms.txt", "MCP"]
+classifiers = [
+  "Intended Audience :: Developers",
+  "Intended Audience :: System Administrators",
+  "License :: OSI Approved :: BSD License",
+  "Programming Language :: Python",
+  "Programming Language :: Python :: 3",
+]
+dependencies = [
+    "httpx>=0.24",
+    "rich>=13.0",
+    "typer>=0.12",
+    # The request files of `agent ready run`: read as YAML, checked by pydantic.
+    "pydantic>=2",
+    "pyyaml>=6",
+    # The CLI is a reactor CLI plugin: its Typer app is the reactor's, and
+    # the hosts (`agent`, `datalayer`, `reactor`) find it through entry points.
+    "datalayer_reactor>=1.5.1",
+]
+
+[project.scripts]
+agent-ready = "agent_ready.cli:main"
+
+# The `agent` CLI reads this group: installing agent-ready beside it is what
+# makes `agent ready …` exist, and so `datalayer agent ready …`, which runs
+# the `agent` CLI.
+[project.entry-points."agent.cli"]
+agent-ready = "agent_ready.reactor_extension:agent_plugin"
+
+# The Datalayer CLI and the reactor's own CLI read these: `datalayer
+# agent-ready …` and `reactor agent-ready …` wherever both are installed.
+[project.entry-points."datalayer.cli"]
+agent-ready = "agent_ready.reactor_extension:plugin"
+
+[project.entry-points."datalayer.reactor.cli"]
+agent-ready = "agent_ready.reactor_extension:plugin"
+
+[project.optional-dependencies]
+test = [
+  "pytest>=7.0",
+  "pytest-asyncio>=0.21",
+]
+lint = ["mdformat>0.7", "mdformat-gfm>=0.3.5", "ruff"]
+# `agent ready webmcp-audit` speaks to Chrome over the DevTools Protocol's websocket.
+webmcp = ["websockets>=12"]
+typing = ["mypy>=0.990"]
+
+[project.license]
+file = "LICENSE"
+
+[project.urls]
+Home = "https://github.com/datalayer/agent-ready"
+
+[tool.hatch.version]
+path = "agent_ready/__version__.py"
+
+# The web report's bundle (agent_ready/static, built by `npm run build`, not
+# in git) must be in every sdist and wheel: the hook refuses to build without
+# it, so a release can never ship a CLI whose web report is missing.
+[tool.hatch.build.hooks.custom]
+path = "hatch_build.py"
+
+[tool.hatch.build.targets.sdist]
+artifacts = ["agent_ready/static/**"]
+exclude = [".github", "docs", "dist", "node_modules", "agent-ready-reports", "agent-ready-files"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["agent_ready"]
+artifacts = ["agent_ready/static/**"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.mypy]
+check_untyped_defs = true
+disallow_incomplete_defs = true
+no_implicit_optional = true
+pretty = true
+show_error_context = true
+show_error_codes = true
+strict_equality = true
+warn_unused_configs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["A", "B", "C", "E", "F", "FBT", "I", "N", "Q", "RUF", "S", "T", "UP", "W", "YTT"]
+ignore = [
+  # FBT: boolean arguments are how Typer declares flags.
+  "FBT001",
+  "FBT002",
+  "FBT003",
+  # The user agents and one data URI are single long strings.
+  "E501",
+  # A report is one long reading of an audit: splitting it hides the order.
+  "C901",
+  # The glyphs of the reports (–, ➖) are meant.
+  "RUF001",
+  # `AuditorUnavailable` and `WebReportNotBuilt` say what happened.
+  "N818",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101"]
+# B008: an option's default is a call (`typer.Option(...)`), which is how Typer
+# declares options. UP045: Typer reads `Optional[X]` at run time.
+"agent_ready/cli.py" = ["B008", "UP045"]
+"agent_ready/run_cli.py" = ["B008", "UP045"]
