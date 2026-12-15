@@ -606,8 +606,11 @@ audit = asyncio.run(run_audit("https://example.com", public_only=True))
 (your sites, their audits over time, the fixes, the drafted files, the
 journeys, the comparison and the uploaded evaluations), for a browser, Node,
 an Electron main process or a VS Code extension host. It is the `client` entry
-of the `@datalayer/agent-ready` package of this repository, which is not
-published to npm yet.
+of the `@datalayer/agent-ready` package on npm, which has no dependency:
+
+```bash
+npm install @datalayer/agent-ready
+```
 
 ```ts
 import { listSites, startAudit, readAudit } from '@datalayer/agent-ready/client';

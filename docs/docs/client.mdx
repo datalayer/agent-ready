@@ -12,9 +12,14 @@ evaluations you upload. The TypeScript client asks it for them: one function
 for each route, typed, with no framework. It runs in a browser, in Node (an
 Electron main process, a VS Code extension host) and in a worker.
 
-It is the `client` entry of the `@datalayer/agent-ready` package of this
-repository (`src/client`). The package is not published to npm yet: build the
-entry from a checkout.
+It is the `client` entry of the `@datalayer/agent-ready` package on npm, which
+has no dependency.
+
+```bash
+npm install @datalayer/agent-ready
+```
+
+Its sources are in this repository (`src/client`). From a checkout:
 
 ```bash
 npm install

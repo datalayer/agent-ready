@@ -2,14 +2,17 @@
 #
 # BSD 3-Clause License
 
-# Publishes the release a tag names to PyPI, with no stored token: PyPI trusts
-# this workflow file through the `pypi` environment (OIDC trusted publishing).
+# Publishes the release a tag names to PyPI and to npm, with no stored token:
+# both registries trust this workflow file (OIDC trusted publishing, through
+# the `pypi` and `npm` GitHub environments). A version a registry already has
+# is skipped, so a re-run after a partial upload publishes the rest.
 #
 # The wheel carries the web report's JavaScript bundle (agent_ready/static),
 # built here from src/ before the Python package: the build refuses to go on
 # without it, and the wheel is opened to check it is inside.
 #
-# The TypeScript sources are not published to npm. See RELEASE.md.
+# The npm package, @datalayer/agent-ready, carries the TypeScript client alone
+# (lib/client, built here from src/client), with no dependency. See RELEASE.md.
 
 name: Release
 
@@ -30,12 +33,13 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       python: ${{ steps.plan.outputs.python }}
+      npm: ${{ steps.plan.outputs.npm }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
 
       - uses: actions/setup-python@v5
         with:
@@ -64,12 +68,22 @@ jobs:
             echo "PyPI: datalayer_agent_ready $version will be published"
             echo "python=yes" >> "$GITHUB_OUTPUT"
           fi
+          if npm view "@datalayer/agent-ready@$version" version >/dev/null 2>&1; then
+            echo "npm: @datalayer/agent-ready@$version is already published, skipping"
+            echo "npm=" >> "$GITHUB_OUTPUT"
+          else
+            echo "npm: @datalayer/agent-ready@$version will be published"
+            echo "npm=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install
+        if: steps.plan.outputs.python != '' || steps.plan.outputs.npm != ''
+        run: npm install --no-audit --no-fund
 
       - name: Build the web report
         if: steps.plan.outputs.python != ''
         run: |
           set -euo pipefail
-          npm install --no-audit --no-fund
           npm run build
           ls -la agent_ready/static
           test -s agent_ready/static/report.agent-ready.js
@@ -119,6 +133,33 @@ jobs:
           name: python
           path: dist-py/*
 
+      - name: Test and build the TypeScript client
+        if: steps.plan.outputs.npm != ''
+        run: |
+          set -euo pipefail
+          npm run typecheck
+          npm test
+          npm run clean:lib
+          npm run build:lib
+
+      - name: Check the tarball carries the client and nothing else
+        if: steps.plan.outputs.npm != ''
+        run: npm run check:pack
+
+      - name: Pack the npm package
+        if: steps.plan.outputs.npm != ''
+        run: |
+          set -euo pipefail
+          mkdir -p dist-npm
+          npm pack --pack-destination dist-npm
+          ls -la dist-npm
+
+      - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.npm != ''
+        with:
+          name: npm
+          path: dist-npm/*.tgz
+
   pypi:
     needs: build
     if: needs.build.outputs.python != ''
@@ -135,10 +176,37 @@ jobs:
         with:
           skip-existing: true
 
+  npm:
+    needs: build
+    if: needs.build.outputs.npm != ''
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@^11.5.1 && npm --version
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm
+          path: dist
+      - name: Publish
+        run: |
+          set -euo pipefail
+          for tarball in dist/*.tgz; do
+            # "./": npm reads a bare "dist/x.tgz" as the GitHub shorthand
+            # github:dist/x.tgz and refuses to fetch it (EALLOWGIT).
+            npm publish "./$tarball" --provenance --access public
+          done
+
   release:
     name: GitHub release
-    needs: [build, pypi]
-    if: always() && needs.build.result == 'success' && needs.pypi.result != 'failure'
+    needs: [build, pypi, npm]
+    if: always() && needs.build.result == 'success' && needs.pypi.result != 'failure' && needs.npm.result != 'failure'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -151,6 +219,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && exit 0
           gh release create "$GITHUB_REF_NAME" --title "Release $version" --generate-notes \
-            --notes "- [PyPI datalayer_agent_ready](https://pypi.org/project/datalayer-agent-ready/$version/)"
+            --notes "- [PyPI datalayer_agent_ready](https://pypi.org/project/datalayer-agent-ready/$version/)
+          - [npm @datalayer/agent-ready](https://www.npmjs.com/package/@datalayer/agent-ready/v/$version)"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

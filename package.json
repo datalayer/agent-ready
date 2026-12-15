@@ -1,8 +1,7 @@
 {
   "name": "@datalayer/agent-ready",
   "version": "0.0.7",
-  "private": true,
-  "description": "The web report of agent-ready: a website's readiness for AI agents, in a browser.",
+  "description": "Agent Ready for TypeScript: the client of the Agent Ready service (sites, audits, journeys, evaluations), with no framework behind it.",
   "type": "module",
   "license": "BSD-3-Clause",
   "homepage": "https://github.com/datalayer/agent-ready",
@@ -22,6 +21,15 @@
     },
     "./package.json": "./package.json"
   },
+  "files": [
+    "lib",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
   "typesVersions": {
     "*": {
       "client": ["lib/client/index.d.ts"]
@@ -33,23 +41,23 @@
     "build:lib": "tsc -p tsconfig.lib.json",
     "clean": "rimraf agent_ready/static tsconfig.tsbuildinfo",
     "clean:lib": "rimraf lib",
+    "prepack": "npm run clean:lib && npm run build:lib",
+    "check:pack": "node scripts/check-pack.mjs",
     "test": "vitest run src",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": {
+  "devDependencies": {
     "@datalayer/primer-addons": "^1.0.62",
     "@primer/octicons-react": "^19.42.0",
     "@primer/react": "^37.31.0",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
-    "styled-components": "^5.3.10"
-  },
-  "devDependencies": {
     "@types/node": "^22",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.5",
     "@vitejs/plugin-react": "^4.5.2",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
     "rimraf": "^5.0.0",
+    "styled-components": "^5.3.10",
     "typescript": "5.9.3",
     "vite": "7.3.6",
     "vite-plugin-treat-umd-as-commonjs": "^0.1.4",
