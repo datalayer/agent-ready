@@ -1,6 +1,6 @@
 {
   "name": "@datalayer/agent-ready",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "description": "Agent Ready for TypeScript: the client of the Agent Ready service (sites, audits, journeys, evaluations), with no framework behind it.",
   "type": "module",
   "license": "BSD-3-Clause",

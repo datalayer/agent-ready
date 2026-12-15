@@ -6,8 +6,9 @@
 
 # Changelog
 
-## Unreleased
+## 0.0.8
 
+- **On npm.** `@datalayer/agent-ready` is published to npm with the TypeScript client alone (`lib/client`), and no dependency: `npm install @datalayer/agent-ready`. A `v*` tag publishes it beside the Python package, by trusted publishing (the `npm` environment), after a check of the tarball (`npm run check:pack`).
 - **A TypeScript client** (`@datalayer/agent-ready/client`, `src/client`):
   typed, framework-free functions for every route of Agent Ready on Datalayer
   (sites, audits, fixes, history, comparison, drafted files and their
