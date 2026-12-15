@@ -173,7 +173,8 @@ def url_problem(url: str, *, standard_ports: bool = False) -> str:
 
 
 async def public_addresses(host: str, port: int, resolve: Resolve = system_resolve) -> list[str]:
-    """The host's addresses, every one of them public, or `AddressRefused(NOT_PUBLIC)`."""
+    """The host's addresses, every one of them public and the IPv4 ones first, or
+    `AddressRefused(NOT_PUBLIC)`."""
     if host_problem(host):
         raise AddressRefused(NOT_PUBLIC)
     literal = _name(host).strip("[]")
@@ -188,7 +189,9 @@ async def public_addresses(host: str, port: int, resolve: Resolve = system_resol
             addresses = []
     if not addresses or not all(public_address(address) for address in addresses):
         raise AddressRefused(NOT_PUBLIC)
-    return addresses
+    # IPv4 first, the resolver's order kept otherwise: a machine with no IPv6 route (a pod in a
+    # cluster) still reaches a site published on both.
+    return sorted(addresses, key=lambda address: ":" in address)
 
 
 class _Decoder:
@@ -330,8 +333,11 @@ class GuardedTransport(httpx.AsyncBaseTransport):
         self.refused.append(sentence)
         return AddressRefused(sentence, request=request)
 
-    async def _pinned(self, request: httpx.Request, headers: httpx.Headers) -> httpx.Request:
-        """The request to the public address its host resolves to, or `AddressRefused`."""
+    async def _pinned(
+        self, request: httpx.Request, headers: httpx.Headers
+    ) -> list[httpx.Request]:
+        """The request to each public address its host resolves to, the first to try first, or
+        `AddressRefused`."""
         url = request.url
         problem = url_problem(str(url), standard_ports=self.standard_ports)
         if problem:
@@ -342,33 +348,47 @@ class GuardedTransport(httpx.AsyncBaseTransport):
             )
         except AddressRefused as refused:
             raise self._refuse(str(refused), request) from None
-        return httpx.Request(
-            request.method,
-            url.copy_with(host=addresses[0]),
-            headers=headers,
-            stream=request.stream,
-            extensions={**request.extensions, "sni_hostname": url.host},
-        )
+        return [
+            httpx.Request(
+                request.method,
+                url.copy_with(host=address),
+                headers=headers,
+                stream=request.stream,
+                extensions={**request.extensions, "sni_hostname": url.host},
+            )
+            for address in addresses
+        ]
+
+    async def _send(self, request: httpx.Request, attempts: list[httpx.Request]) -> httpx.Response:
+        """The answer of the first address that takes the connection: one that refuses it (no
+        route, nothing listening) leaves the next one to try, each of them checked already."""
+        pool = self._pool(request.url.scheme, _name(request.url.host))
+        for attempt in attempts[:-1]:
+            try:
+                return await pool.handle_async_request(attempt)
+            except httpx.ConnectError:
+                continue
+        return await pool.handle_async_request(attempts[-1])
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         deadline = asyncio.get_running_loop().time() + self._seconds
         headers = httpx.Headers(request.headers)
         headers["accept-encoding"] = "identity"
         if self.public_only:
-            sent = await self._pinned(request, headers)
+            attempts = await self._pinned(request, headers)
         else:
-            sent = httpx.Request(
-                request.method,
-                request.url,
-                headers=headers,
-                stream=request.stream,
-                extensions=request.extensions,
-            )
+            attempts = [
+                httpx.Request(
+                    request.method,
+                    request.url,
+                    headers=headers,
+                    stream=request.stream,
+                    extensions=request.extensions,
+                )
+            ]
         try:
-            response = await asyncio.wait_for(
-                self._pool(request.url.scheme, _name(request.url.host)).handle_async_request(sent),
-                self._seconds,
-            )
+            # One deadline for the request, whichever address answers it.
+            response = await asyncio.wait_for(self._send(request, attempts), self._seconds)
         except asyncio.TimeoutError:
             raise ResponseRefused("The site took too long to answer.", request=request) from None
         encoding = response.headers.get("content-encoding", "").strip().lower()

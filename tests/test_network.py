@@ -43,6 +43,7 @@ NAMES = {
     "teredo.example.com": ["2001:0:4136:e378::1"],
     "nat64.example.com": ["64:ff9b::a00:1"],
     "sitelocal.example.com": ["fec0::1"],
+    "both.example.com": ["2606:2800:21f:cb07::1", "93.184.215.14", "93.184.215.15"],
 }
 
 #: Every name the tests' resolver was asked, as it was asked.
@@ -172,6 +173,56 @@ def test_every_hop_is_checked_and_sent_to_the_address_checked():
     transport = run_with(work, answer=answer, public_only=True)
     assert [request.url.host for request in sent] == ["93.184.215.14"] * 3
     assert transport.refused == [NOT_PUBLIC, NOT_PUBLIC]
+
+
+def test_a_site_on_both_families_is_tried_on_ipv4_first():
+    sent: list[httpx.Request] = []
+
+    def answer(request):
+        sent.append(request)
+        return httpx.Response(200, text="hello")
+
+    async def work(client, transport):
+        return (await client.get("https://both.example.com/")).text
+
+    assert run_with(work, answer=answer, public_only=True) == "hello"
+    # The resolver gave the IPv6 address first: the IPv4 one is the one asked.
+    assert [request.url.host for request in sent] == ["93.184.215.14"]
+
+
+def test_an_address_that_refuses_the_connection_leaves_the_next_one_to_try():
+    sent: list[str] = []
+
+    def answer(request):
+        sent.append(request.url.host)
+        if request.url.host == "93.184.215.14":
+            raise httpx.ConnectError("All connection attempts failed", request=request)
+        return httpx.Response(200, text=f"hello from {request.headers['host']}")
+
+    async def work(client, transport):
+        return (await client.get("https://both.example.com/")).text
+
+    # The name is kept for Host and TLS on the address that answered.
+    assert run_with(work, answer=answer, public_only=True) == "hello from both.example.com"
+    assert sent == ["93.184.215.14", "93.184.215.15"]
+
+
+def test_a_site_no_address_of_which_answers_is_a_connection_error():
+    sent: list[str] = []
+
+    def answer(request):
+        sent.append(request.url.host)
+        raise httpx.ConnectError("All connection attempts failed", request=request)
+
+    async def work(client, transport):
+        with pytest.raises(httpx.ConnectError):
+            await client.get("https://both.example.com/")
+        return transport
+
+    transport = run_with(work, answer=answer, public_only=True)
+    assert sent == ["93.184.215.14", "93.184.215.15", "2606:2800:21f:cb07::1"]
+    # Not a refusal of the guard: the site did not answer.
+    assert transport.refused == []
 
 
 def test_names_are_resolved_as_absolute_names():

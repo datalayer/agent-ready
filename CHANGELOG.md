@@ -6,6 +6,16 @@
 
 # Changelog
 
+## 0.0.9
+
+- **A site published on IPv4 and IPv6 is reached from a machine with no IPv6
+  route.** The guarded fetch connected to the first of the host's addresses
+  only, and an IPv6 one could come first: from such a machine every fetch of
+  the site failed to connect and its audit ended with nothing read. The IPv4
+  addresses now come first, and an address that refuses the connection leaves
+  the next one to try, each of them checked as public beforehand, under the
+  one deadline of the request.
+
 ## 0.0.8
 
 - **On npm.** `@datalayer/agent-ready` is published to npm with the TypeScript client alone (`lib/client`), and no dependency: `npm install @datalayer/agent-ready`. A `v*` tag publishes it beside the Python package, by trusted publishing (the `npm` environment), after a check of the tarball (`npm run check:pack`).
