@@ -273,9 +273,9 @@ def audit(
             console.print(f"Report: {markdown}  ·  {data}", style="dim")
         sites = " ".join(urls)
         console.print(
-            f"Next: agent ready report {sites}   (the web report)"
+            f"Next: agent-ready report {sites}   (the web report)"
             + (
-                f"   ·   agent ready fix {sites}   (a prompt for your coding agent)"
+                f"   ·   agent-ready fix {sites}   (a prompt for your coding agent)"
                 if len(results) == 1
                 else ""
             ),
@@ -534,7 +534,7 @@ def generate_files(
         console.print(f"[yellow]{said}[/yellow] {path}  [dim]{left.reason}[/dim]")
     console.print(
         f"Next: read the drafts, publish each at its path on {drafts.domain}, "
-        f"then agent ready audit {url}",
+        f"then agent-ready audit {url}",
         style="dim",
     )
 
@@ -682,8 +682,8 @@ def webmcp_audit(
         if parity:
             console.print(parity, style="yellow")
         console.print(
-            f"Next: fix the tools above, then agent ready webmcp-audit {url}   ·   "
-            f"agent ready audit {url}   (the whole site)",
+            f"Next: fix the tools above, then agent-ready webmcp-audit {url}   ·   "
+            f"agent-ready audit {url}   (the whole site)",
             style="dim",
         )
     if parity and as_json:
@@ -723,7 +723,7 @@ def learn(
             {
                 "step": number,
                 "what": what,
-                "command": f"agent ready {name} {arguments}".strip() if name else None,
+                "command": f"agent-ready {name} {arguments}".strip() if name else None,
                 "does": line or None,
             }
         )
@@ -736,7 +736,7 @@ def learn(
         if step["command"]:
             typer.echo(f"   {step['command']}")
             typer.echo(f"   {step['does']}")
-    typer.echo("\nEvery command takes --help. agent ready checks lists what the audit checks.")
+    typer.echo("\nEvery command takes --help. agent-ready checks lists what the audit checks.")
 
 
 @app.command()

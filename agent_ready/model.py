@@ -254,7 +254,7 @@ FileState = Literal["drafted", "published", "not_drafted"]
 
 @dataclass(frozen=True)
 class SiteFile:
-    """One file agents look for, as `agent ready generate-files` left it: its state and why."""
+    """One file agents look for, as `agent-ready generate-files` left it: its state and why."""
 
     path: str
     state: FileState

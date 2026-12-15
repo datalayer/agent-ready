@@ -18,6 +18,7 @@ import {
   listFiles,
   listFixes,
   listJourneys,
+  listRuns,
   listSites,
   measuring,
   ownSites,
@@ -25,17 +26,20 @@ import {
   readEvaluation,
   readHistory,
   readJourneyOptions,
+  readRun,
   readUsage,
   ReadyRefused,
   readyUrl,
   refusalOf,
   removeEvaluation,
+  removeRun,
   removeSite,
   runJourney,
   scoreChange,
   serverFixes,
   setSiteTarget,
   startAudit,
+  startRun,
   uploadEvaluation,
   type EvaluationTable,
   type ReadyFix,
@@ -246,8 +250,8 @@ describe('evaluations', () => {
 
   it('reads a chosen file as a bundle, or says why it is not one', () => {
     expect(bundleOf('{"format":"agent-ready-results","results":[]}', 40)).toEqual({ bundle: { format: 'agent-ready-results', results: [] } });
-    expect(bundleOf('nope', 4)).toEqual({ refused: 'The file is not JSON: upload the file agent ready run bundle writes.' });
-    expect(bundleOf('{"format":"other"}', 18)).toEqual({ refused: 'The file is not a bundle of results: upload the file agent ready run bundle writes.' });
+    expect(bundleOf('nope', 4)).toEqual({ refused: 'The file is not JSON: upload the file agent-ready run bundle writes.' });
+    expect(bundleOf('{"format":"other"}', 18)).toEqual({ refused: 'The file is not a bundle of results: upload the file agent-ready run bundle writes.' });
     expect(bundleOf('{}', 257 * 1024)).toEqual({ refused: 'The file is larger than 256 KB: bundle fewer results.' });
   });
 
@@ -267,6 +271,39 @@ describe('evaluations', () => {
   });
 });
 
+describe('runs by a model', () => {
+  const hosted = {
+    proven: true,
+    host: 'example.com',
+    hosts: ['example.com', 'www.example.com'],
+    says: '',
+    model: 'm',
+    limits: { perDay: 10, turns: 8, pages: 10, seconds: 120, tokens: 60000, goalChars: 300 }
+  };
+
+  it('lists a site’s runs with whether one may be started, starts one, reads it and removes it', async () => {
+    const run = { uid: 'r1', state: 'running', steps: [], result: null, bundle: null };
+    const { asked, client } = fake({ runs: [run], hosted, run, removed: 'r1' }, 202);
+    expect(await listRuns(client, 's1')).toEqual({ runs: [run], hosted });
+    expect((await startRun(client, 's1', 'Find the pricing page')).state).toBe('running');
+    expect((await readRun(client, 'r1')).uid).toBe('r1');
+    await removeRun(client, 'r1');
+    expect(asked.map(one => [one.method, one.url.split('/ready')[1], one.body])).toEqual([
+      ['GET', '/sites/s1/runs', undefined],
+      ['POST', '/sites/s1/runs', { goal: 'Find the pricing page' }],
+      ['GET', '/runs/r1', undefined],
+      ['DELETE', '/runs/r1', undefined]
+    ]);
+  });
+
+  it('says the service’s sentence for a site not proven, and a service that runs none', async () => {
+    const refused = fake({ detail: 'example.com is not proven to be yours.' }, 403).client;
+    await expect(startRun(refused, 's1', 'Find the pricing page')).rejects.toMatchObject({ status: 403, message: 'example.com is not proven to be yours.' });
+    await expect(listRuns(fake({ detail: 'Not Found' }, 404).client, 's1')).rejects.toMatchObject({ name: 'ReadyRefused', status: 404 });
+    await expect(listRuns(fake({ runs: [] }).client, 's1')).rejects.toThrow();
+  });
+});
+
 describe('usage', () => {
   const usage = {
     day: '2026-12-15',
@@ -274,6 +311,7 @@ describe('usage', () => {
     audits: { used: 2, limit: 20 },
     journeys: { used: 0, limit: 30 },
     evaluations: { used: 1, limit: 20 },
+    runs: { used: 3, limit: 10 },
     ownSites: { used: 1, limit: 5 },
     peerSites: { used: 0, limit: 10 }
   };
@@ -281,6 +319,10 @@ describe('usage', () => {
   it('reads what the day and the sites hold against their limits', async () => {
     const { asked, client } = fake({ usage });
     expect(await readUsage(client)).toEqual(usage);
+    // A service that runs no goal by a model counts none: null, never zero.
+    const { runs: _, ...without } = usage;
+    expect((await readUsage(fake({ usage: without }).client)).runs).toBeNull();
+    await expect(readUsage(fake({ usage: { ...usage, runs: {} } }).client)).rejects.toThrow('without its runs');
     expect(asked.map(one => [one.method, one.url.split('/ready')[1]])).toEqual([['GET', '/usage']]);
   });
 

@@ -269,7 +269,7 @@ def comparison_report(audits: list[Audit], link: Callable[[str], str] = _beside)
         "Agent readiness is how well an AI agent can find, read, use and pay a site, "
         "in four layers: discovery, accessibility, usability, payments. "
         "Each site's own report, linked in the table, lists every check and what to do. "
-        "Audit them again with `agent ready audit "
+        "Audit them again with `agent-ready audit "
         + " ".join(audit.url for audit in audits)
         + "`.",
         "",
@@ -308,7 +308,7 @@ def markdown_report(audit: Audit) -> str:
             "| --- | --- | --- |",
             *(f"| `{one.path}` | {said[one.state]} | {_cell(one.reason)} |" for one in audit.files),
             "",
-            f"`agent ready generate-files {main.url}` writes the drafted ones.",
+            f"`agent-ready generate-files {main.url}` writes the drafted ones.",
             "",
         ]
     weights = ", ".join(
@@ -322,7 +322,7 @@ def markdown_report(audit: Audit) -> str:
         f"Each check earns points in its layer; the layers weigh {weights} out of 100. "
         "A check that does not apply is left out, and a bonus check only ever adds. "
         "Fix the top of the list, publish, and audit again: "
-        f"`agent ready audit {main.url}`.",
+        f"`agent-ready audit {main.url}`.",
         "",
     ]
     return "\n".join(lines)
@@ -360,6 +360,6 @@ def fix_prompt(report: Report, check_ids: list[str] | None = None) -> str:
         "Rules: change only what these fixes need; serve every new file from the site's "
         "own origin at the exact path named; do not invent facts about the product "
         "(read them from the site's existing pages); say which files you added or changed.",
-        f"When done, I will run `agent ready audit {report.url}` again to check.",
+        f"When done, I will run `agent-ready audit {report.url}` again to check.",
     ]
     return "\n".join(lines)

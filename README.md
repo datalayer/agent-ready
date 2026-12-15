@@ -600,6 +600,10 @@ print(report.score_with_agent_server, [f.id for f in report.top_fixes if f.close
 audit = asyncio.run(run_audit("https://example.com", public_only=True))
 ```
 
+A run by a model of yours, with the engine's own tools and every page read
+recorded as a step (`agent_ready.hosted.run_goal`), is in the
+[runs documentation](docs/docs/runs.mdx).
+
 ## TypeScript client
 
 `src/client` is a typed, framework-free client of Agent Ready on Datalayer

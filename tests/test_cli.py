@@ -289,11 +289,11 @@ def test_learn_prints_the_loop_from_the_commands_that_exist():
     result = runner.invoke(app, ["learn", "--json"], env=ENV)
     assert result.exit_code == 0
     steps = json.loads(result.output)["steps"]
-    commands = [step["command"].split()[2] for step in steps if step["command"]]
+    commands = [step["command"].split()[1] for step in steps if step["command"]]
     assert commands == ["audit", "fix", "generate-files", "audit", "journey", "run"]
     assert all(step["does"] and step["does"].endswith(".") for step in steps if step["command"])
     text = plain(runner.invoke(app, ["learn"], env=ENV).output)
-    assert "1. Audit the site." in text and 'agent ready run "<goal>" --domain <site>' in text
+    assert "1. Audit the site." in text and 'agent-ready run "<goal>" --domain <site>' in text
 
 
 def test_journey_says_the_intent_it_picked_and_exits_0_whatever_the_verdict(monkeypatch):

@@ -193,6 +193,12 @@ export type EvaluationCheck = { name: string; instructions: string; pass: boolea
 /** How a run ended: satisfied, partly, not, or with no answer to grade. */
 export type EvaluationVerdict = 'satisfied' | 'partial' | 'unsatisfied' | 'not_gradable';
 
+/** What a step of a run came to: a page read or not, a request refused, the answer given, or the run stopped. */
+export type EvaluationStepOutcome = 'read' | 'empty' | 'blocked' | 'missing' | 'error' | 'refused' | 'answered' | 'stopped';
+
+/** One thing a run did on the site, in the shape of a journey's step: recorded by a run by a model, whose tools are the engine's. */
+export type EvaluationStep = { what: string; url: string; status: number; outcome: EvaluationStepOutcome; chars: number; seconds: number; note: string };
+
 /** One run of a result, as the engine records it; the prompt and the answer only in a bundle made with `--answers`. */
 export type EvaluationRun = {
   n: number;
@@ -201,7 +207,8 @@ export type EvaluationRun = {
   level: string;
   repeat: number;
   agent: string;
-  exitCode: number | null;
+  /** The agent's exit code; absent when it never exited, or is no command line. */
+  exitCode?: number | null;
   seconds: number;
   /** Why the agent gave no answer; empty when it answered. */
   error: string;
@@ -212,6 +219,8 @@ export type EvaluationRun = {
   verdict: EvaluationVerdict;
   prompt?: string;
   answer?: string;
+  /** What the run did, step by step, when it recorded it (a run by a model). */
+  steps?: EvaluationStep[];
 };
 
 /** One result of a bundle as the engine saved it: a run or a set, with its runs. */
@@ -229,17 +238,68 @@ export type EvaluationResult = {
   runs: EvaluationRun[];
 };
 
-/** The file `agent ready run bundle` writes, as the service validated and kept it. */
+/** The file `agent-ready run bundle` writes, as the service validated and kept it. */
 export type EvaluationBundle = { format: 'agent-ready-results'; version: number; createdAt: string; generator: string; site: string; results: EvaluationResult[] };
 
 /** One uploaded evaluation in full: its counts, its matrix and the bundle it was read from. */
 export type ReadyEvaluation = ReadyEvaluationSummary & { matrix: EvaluationTable[]; bundle: EvaluationBundle };
 
+/** Where a run by a model stands: going, ended with a result, or failed with its reason. */
+export type ReadyRunState = 'running' | 'done' | 'failed';
+
+/** A run of one goal by a model on one of the caller's proven websites, as listed. */
+export type ReadyRunSummary = {
+  uid: string;
+  siteUid: string;
+  domain: string;
+  goal: string;
+  state: ReadyRunState;
+  /** Why it failed; empty otherwise. */
+  reason: string;
+  /** How it ended, once done; empty before. */
+  verdict: EvaluationVerdict | '';
+  /** The model that worked through it, as it answered. */
+  model: string;
+  stepCount: number;
+  /** The tokens the model counted, sent and answered: what the run is billed from. */
+  promptTokens: number;
+  completionTokens: number;
+  seconds: number;
+  createdAt: string;
+  finishedAt: string | null;
+};
+
+/**
+ * One run in full: the hosts it may read, its steps as they stand, and once
+ * it ended its result and the bundle an upload of it would be.
+ */
+export type ReadyRun = ReadyRunSummary & {
+  hosts: string[];
+  steps: EvaluationStep[];
+  result: EvaluationResult | null;
+  bundle: EvaluationBundle | null;
+};
+
+/** Whether a run may be started for a site (its domain proven by the caller), the sentence when not, and what bounds one. */
+export type ReadyRunOffer = {
+  proven: boolean;
+  /** The proven host, or the site's own when it is not proven. */
+  host: string;
+  /** The hosts a run reads; empty when the site is not proven. */
+  hosts: string[];
+  says: string;
+  model: string;
+  limits: { perDay: number; turns: number; pages: number; seconds: number; tokens: number; goalChars: number };
+};
+
+/** A site's runs by a model, newest first, and whether a new one may be started. */
+export type ReadyRuns = { runs: ReadyRunSummary[]; hosted: ReadyRunOffer };
+
 /** What is used of something limited, and its limit. */
 export type ReadyAllowance = { used: number; limit: number };
 
 /**
- * What the caller used of their day (audits, journeys, uploads: counted in UTC,
+ * What the caller used of their day (audits, journeys, runs, uploads: counted in UTC,
  * starting again at `resetsAt`) and of the sites they may have, each against
  * its limit.
  */
@@ -248,6 +308,8 @@ export type ReadyUsage = {
   resetsAt: string;
   audits: ReadyAllowance;
   journeys: ReadyAllowance;
+  /** The runs by a model started today; `null` from a service that runs none. */
+  runs: ReadyAllowance | null;
   evaluations: ReadyAllowance;
   ownSites: ReadyAllowance;
   peerSites: ReadyAllowance;

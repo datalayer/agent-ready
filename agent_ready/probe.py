@@ -15,7 +15,7 @@ import asyncio
 import json
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urljoin, urlsplit
@@ -215,6 +215,7 @@ class Site:
     public addresses are fetched, checked after resolution on every redirect hop, and the
     connection is pinned to the address checked. `transport`, when given, is what the guard
     sends through; a `client` given is used as it is, unguarded: its owner bounds it.
+    `only_hosts` keeps every request, and every redirect hop, to those host names.
     """
 
     def __init__(
@@ -224,6 +225,7 @@ class Site:
         client: httpx.AsyncClient | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         public_only: bool | None = None,
+        only_hosts: Iterable[str] | None = None,
     ) -> None:
         self.url = normalize_target(url)
         parts = urlsplit(self.url)
@@ -231,7 +233,9 @@ class Site:
         self.domain = (parts.hostname or "").removeprefix("www.")
         #: Whether only public addresses are fetched.
         self.public_only = public_only_by_default() if public_only is None else public_only
-        self.guard = GuardedTransport(transport, public_only=self.public_only)
+        self.guard = GuardedTransport(
+            transport, public_only=self.public_only, only_hosts=only_hosts
+        )
         self._client = client or httpx.AsyncClient(
             transport=self.guard,
             follow_redirects=True,

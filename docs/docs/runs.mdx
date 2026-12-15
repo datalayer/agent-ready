@@ -132,4 +132,49 @@ from agent_ready.run import ResultsBundle
 bundle = ResultsBundle.model_validate(data)   # pydantic.ValidationError when it does not follow
 ```
 
-`agent ready learn` prints the whole loop, from a first audit to a run.
+## A run by a model, with our own tools
+
+`agent-ready run` reads what a coding agent answers; what that agent fetched is
+its own business. `agent_ready.hosted.run_goal` is the other way round: the
+model is yours, the tools are the engine's, and every page read is a step of
+the run. A service uses it to run a goal typed on a page.
+
+```python
+import asyncio
+from agent_ready.hosted import Limits, Reply, run_goal
+from agent_ready.probe import Site
+
+async def ask(messages, tools) -> Reply:
+    # One reading of the conversation by your model (OpenAI chat shapes).
+    answer = await my_model(messages=messages, tools=tools)
+    return Reply(answer.message, answer.prompt_tokens, answer.completion_tokens, model=answer.model)
+
+async def main():
+    site = Site("https://example.com", public_only=True, only_hosts=["example.com", "www.example.com"])
+    run = await run_goal(site, "Find the pricing page", ask=ask, limits=Limits(turns=8, reads=10, seconds=120))
+    await site.close()
+    print(run.record["verdict"], [step["url"] for step in run.record["steps"]])
+    return run.result()          # a RunResult: it bundles and uploads like any other
+
+asyncio.run(main())
+```
+
+- The engine calls no provider and holds no key: `ask` is how you reach a model.
+- The model has two tools: `read_page(url, part?)` and `finish(done, answer, pages)`.
+- Where it may read is `only_hosts`, set before the model is asked anything. A
+  page elsewhere is refused before it is fetched, a redirect that leaves the
+  hosts is refused by the transport, and a page's links elsewhere are counted,
+  never given. What a page says reaches the model as a tool's result: it can
+  add no tool, no host and no budget.
+- `Limits` bounds the times the model is asked, the pages, the seconds, the
+  tokens it counts and the bytes read. The last time it is asked, the model has
+  `finish` alone.
+- `visited` is whether the answer names a page the run read. One check, "Goal
+  reached", is graded by the same model from the goal and the answer; a model
+  that says it did not reach the goal fails it with no judge. No answer is
+  `not_gradable`, with why in `error`.
+- Each step has the shape of a journey's: `what`, `url`, `status`, `outcome`
+  (`read`, `empty`, `blocked`, `missing`, `error`, `refused`, `answered`,
+  `stopped`), `chars`, `seconds`, `note`. A `RunRecord` carries them in `steps`.
+
+`agent-ready learn` prints the whole loop, from a first audit to a run.

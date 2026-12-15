@@ -507,3 +507,32 @@ async def test_a_public_only_audit_of_a_local_site_is_refused_with_a_sentence():
     with pytest.raises(ValueError, match="does not lead to a public website"):
         await run_audit("http://localhost:8000", auditors=[auditor])
     assert not sent
+
+
+def test_named_hosts_only_refuses_any_other_host_and_any_hop_that_leaves_them():
+    sent: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request.headers["host"])
+        if request.url.path == "/away":
+            return httpx.Response(302, headers={"location": "https://inside.example.com/secret"})
+        if request.url.path == "/twin":
+            return httpx.Response(302, headers={"location": "https://www.example.com/"})
+        return httpx.Response(200, text="ok")
+
+    async def work(client, transport):
+        assert (await client.get("https://example.com/twin")).text == "ok"
+        for url in ("https://sub.example.com/", "https://example.org/", "https://example.com/away"):
+            with pytest.raises(AddressRefused) as refused:
+                await client.get(url)
+            assert str(refused.value) == network.OFF_HOSTS
+        return transport.refused
+
+    for public_only in (True, False):
+        sent.clear()
+        refused = run_with(
+            work, answer=answer, public_only=public_only, only_hosts=["Example.com.", "www.example.com"]
+        )
+        assert refused == [network.OFF_HOSTS] * 3
+        # The hop to another host was never sent, nor the hosts not named.
+        assert sent == ["example.com", "www.example.com", "example.com"]

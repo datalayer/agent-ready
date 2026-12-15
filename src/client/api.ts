@@ -7,7 +7,7 @@
 /**
  * Every route of Agent Ready on Datalayer, one function each: the caller's
  * sites, their audits, the fixes, the drafted files, the journeys, the
- * comparison, the history, the uploaded evaluations and the caller's usage. Each takes the
+ * comparison, the history, the uploaded evaluations, the runs by a model and the caller's usage. Each takes the
  * client's options first; a refusal throws `ReadyRefused` with the service's
  * sentence, and an answer without what it is asked for is refused rather than
  * read as nothing.
@@ -26,6 +26,8 @@ import type {
   ReadyHistory,
   ReadyJourney,
   ReadyJourneyOptions,
+  ReadyRun,
+  ReadyRuns,
   ReadySite,
   ReadyUsage,
   SiteRole
@@ -50,6 +52,8 @@ export const READY_PATHS = {
   history: (siteUid: string): string => `/sites/${id(siteUid)}/history`,
   siteEvaluations: (siteUid: string): string => `/sites/${id(siteUid)}/evaluations`,
   evaluation: (evaluationUid: string): string => `/evaluations/${id(evaluationUid)}`,
+  siteRuns: (siteUid: string): string => `/sites/${id(siteUid)}/runs`,
+  run: (runUid: string): string => `/runs/${id(runUid)}`,
   usage: '/usage'
 } as const;
 
@@ -193,7 +197,7 @@ export async function listJourneys(client: ReadyClientOptions, siteUid = ''): Pr
 
 // --- evaluations ---------------------------------------------------------------------------------
 
-/** Upload a bundle of evaluation results (the file `agent ready run bundle` writes; see `bundleOf`). */
+/** Upload a bundle of evaluation results (the file `agent-ready run bundle` writes; see `bundleOf`). */
 export async function uploadEvaluation(client: ReadyClientOptions, siteUid: string, bundle: unknown): Promise<ReadyEvaluationSummary> {
   return oneOf<ReadyEvaluationSummary>(
     await readyRequest(client, READY_PATHS.siteEvaluations(siteUid), { method: 'POST', body: bundle }),
@@ -216,16 +220,56 @@ export async function removeEvaluation(client: ReadyClientOptions, evaluationUid
   await readyRequest(client, READY_PATHS.evaluation(evaluationUid), { method: 'DELETE' });
 }
 
+// --- runs by a model -----------------------------------------------------------------------------
+
+/**
+ * A site's runs by a model, newest first, and whether a new one may be started
+ * (`hosted.proven`, with the sentence when not). A service that runs none
+ * refuses with 404 (`ReadyRefused`).
+ */
+export async function listRuns(client: ReadyClientOptions, siteUid: string): Promise<ReadyRuns> {
+  const answer = await readyRequest(client, READY_PATHS.siteRuns(siteUid));
+  return { runs: listOf(answer, 'runs'), hosted: oneOf(answer, 'hosted') };
+}
+
+/**
+ * Start a run: a model works through the goal on the site, reading its pages
+ * alone. Only for a site whose domain the caller has proven (403 otherwise);
+ * the model is billed to the caller in credits (402 with none left). Answered
+ * at once, still running: read it again with `readRun` until it ends.
+ */
+export async function startRun(client: ReadyClientOptions, siteUid: string, goal: string): Promise<ReadyRun> {
+  return oneOf<ReadyRun>(await readyRequest(client, READY_PATHS.siteRuns(siteUid), { method: 'POST', body: { goal } }), 'run');
+}
+
+/** One run with its steps as they stand, and its result once it ended. */
+export async function readRun(client: ReadyClientOptions, runUid: string): Promise<ReadyRun> {
+  return oneOf<ReadyRun>(await readyRequest(client, READY_PATHS.run(runUid)), 'run');
+}
+
+/** Remove a run that ended. */
+export async function removeRun(client: ReadyClientOptions, runUid: string): Promise<void> {
+  await readyRequest(client, READY_PATHS.run(runUid), { method: 'DELETE' });
+}
+
 // --- usage ---------------------------------------------------------------------------------------
 
-/** What the caller used of their day and of their sites, each against its limit. */
+/** What the caller used of their day and of their sites, each against its limit; `runs` is `null` from a service that runs no goal by a model. */
 export async function readUsage(client: ReadyClientOptions): Promise<ReadyUsage> {
   const usage = oneOf<ReadyUsage>(await readyRequest(client, READY_PATHS.usage), 'usage');
-  for (const key of ['audits', 'journeys', 'evaluations', 'ownSites', 'peerSites'] as const) {
+  const counted = (key: keyof ReadyUsage): void => {
     const held = record(usage[key]);
     if (typeof held.used !== 'number' || typeof held.limit !== 'number') {
       throw new Error(`Agent Ready answered its usage without its ${key}.`);
     }
+  };
+  for (const key of ['audits', 'journeys', 'evaluations', 'ownSites', 'peerSites'] as const) {
+    counted(key);
   }
+  // A service that runs no goal by a model counts none: said as such, never as zero.
+  if (usage.runs === undefined || usage.runs === null) {
+    return { ...usage, runs: null };
+  }
+  counted('runs');
   return usage;
 }

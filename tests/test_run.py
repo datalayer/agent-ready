@@ -2,7 +2,7 @@
 #
 # BSD 3-Clause License
 
-"""`agent ready run`: plans, prompts, grading and the commands, with a fake agent (never a real CLI)."""
+"""`agent-ready run`: plans, prompts, grading and the commands, with a fake agent (never a real CLI)."""
 
 from __future__ import annotations
 

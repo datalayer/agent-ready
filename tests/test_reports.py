@@ -39,7 +39,7 @@ def test_markdown_report_reads_top_down(audit):
     for layer in ("Discovery", "Accessibility", "Usability", "Payments"):
         assert f"| {layer} |" in text
     assert "`openapi-spec`" in text
-    assert "agent ready audit https://example.com" in text
+    assert "agent-ready audit https://example.com" in text
 
 
 def test_markdown_report_adds_a_second_reading_and_a_failed_one(audit):
@@ -101,7 +101,7 @@ def test_the_comparison_ranks_the_sites_and_says_where_they_differ(audit):
     )
     differ = text[text.index("## Where they differ") :]
     assert audit.primary.layers[0].checks[0].name in differ
-    assert "agent ready audit https://low.example https://example.com" in text
+    assert "agent-ready audit https://low.example https://example.com" in text
 
 
 def test_fix_prompt_names_the_top_fixes_in_order(audit):

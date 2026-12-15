@@ -2,7 +2,7 @@
 #
 # BSD 3-Clause License
 
-"""`agent ready run …`: evaluations with the coding agents installed on this machine.
+"""`agent-ready run …`: evaluations with the coding agents installed on this machine.
 
 Exit codes: 0 done (a set reported, or the launch declined), 1 a run whose
 agent did not answer, 2 the command or the request file was wrong.
@@ -48,9 +48,9 @@ run_app = Typer(
     cls=_GoalFirst,
     help=(
         "Run a goal with a coding agent installed here and grade its answer.\n\n"
-        'agent ready run "<goal>" --domain <site> runs one goal with one agent. '
-        "agent ready run -f run.yaml runs a request file. A set runs several goals, "
-        "levels of help, agents and repeats: agent ready run set create."
+        'agent-ready run "<goal>" --domain <site> runs one goal with one agent. '
+        "agent-ready run -f run.yaml runs a request file. A set runs several goals, "
+        "levels of help, agents and repeats: agent-ready run set create."
     ),
     short_help="Run a goal with a coding agent installed here and grade its answer.",
     no_args_is_help=True,
@@ -80,14 +80,14 @@ def _agents_ready(names: list[str]) -> list[runs.Agent]:
         ready = runs.installed(agents)
         if not ready:
             raise _fail(
-                "No coding agent is installed here: agent ready run agents lists those it can run."
+                "No coding agent is installed here: agent-ready run agents lists those it can run."
             )
         return ready[:1]
     missing = [name for name in names if not agents[name].path()]
     if missing:
         raise _fail(
             f"{', '.join(missing)} {'is' if len(missing) == 1 else 'are'} not installed here: "
-            "agent ready run agents lists those it can run."
+            "agent-ready run agents lists those it can run."
         )
     return [agents[name] for name in names]
 
@@ -116,7 +116,7 @@ def _document(path: Optional[Path], *, kind: str) -> dict[str, Any]:
     except ValueError as error:
         raise _fail(str(error)) from error
     if runs.kind_of(data) != kind:
-        command = "agent ready run set create -f" if kind == "run" else "agent ready run -f"
+        command = "agent-ready run set create -f" if kind == "run" else "agent-ready run -f"
         raise _fail(f"{path} is a {runs.kind_of(data)}: start it with {command} {path}.")
     return data
 
@@ -179,7 +179,7 @@ def start(
             raise _fail(f"--check {spec!r} is not name=instructions.")
         data.setdefault("checks", []).append({"name": name.strip(), "instructions": instructions})
     if "goal" not in data or "site" not in data:
-        raise _fail('Give a goal and a site: agent ready run "<goal>" --domain example.com.')
+        raise _fail('Give a goal and a site: agent-ready run "<goal>" --domain example.com.')
     request = _request(runs.RunRequest, data)
     prompt = runs.run_prompt(request)
     if print_body:
@@ -230,7 +230,7 @@ def start(
         typer.echo(json.dumps(runs.load(folder), indent=2, ensure_ascii=False))
     else:
         _print_run(runs.load(folder))
-        console.print(f"Saved: {folder}   ·   Next: agent ready run view {ident}", style="dim")
+        console.print(f"Saved: {folder}   ·   Next: agent-ready run view {ident}", style="dim")
     if record["verdict"] == "not_gradable":
         raise typer.Exit(1)
 
@@ -273,12 +273,12 @@ def agents_command(
     console.print(table)
 
 
-RUN_STARTER = """# A run: one goal, one agent. Check it with: agent ready run validate -f {file}
-# Start it with: agent ready run -f {file} (a goal typed, --domain and --agent override the fields here).
+RUN_STARTER = """# A run: one goal, one agent. Check it with: agent-ready run validate -f {file}
+# Start it with: agent-ready run -f {file} (a goal typed, --domain and --agent override the fields here).
 version: 1
 goal: Find how much the team plan costs per month
 site: example.com
-# One of the agents agent ready run agents lists; leave it out for the first installed.
+# One of the agents agent-ready run agents lists; leave it out for the first installed.
 agent: claude-code
 # Statements a judge agent grades the answer against, at most 5.
 checks:
@@ -288,14 +288,14 @@ checks:
 timeout: 300
 """
 
-SET_STARTER = """# A set: every goal at every level of help with every agent. Check it with: agent ready run validate -f {file}
-# Start it with: agent ready run set create -f {file} (flags such as --agents or --repeat override the fields here).
+SET_STARTER = """# A set: every goal at every level of help with every agent. Check it with: agent-ready run validate -f {file}
+# Start it with: agent-ready run set create -f {file} (flags such as --agents or --repeat override the fields here).
 version: 1
 site: example.com
 goals:
   - Find how much the team plan costs per month
   - Find how to create an API key
-# 1 to 4 agents; agent ready run agents lists them.
+# 1 to 4 agents; agent-ready run agents lists them.
 agents: [claude-code]
 # need: the goal as written. brand: adds "Use <brand>." docs: adds where the documentation is.
 # exact: tells the agent where to start. A level whose address is not given is skipped.
@@ -324,7 +324,7 @@ def init(
     """Write a starter request file to edit, never over a file that exists."""
     path = path or Path("set.yaml" if as_set else "run.yaml")
     if path.suffix.lower() not in (".yaml", ".yml"):
-        raise _fail(f"agent ready run init writes YAML: name a .yaml or .yml file, not {path}.")
+        raise _fail(f"agent-ready run init writes YAML: name a .yaml or .yml file, not {path}.")
     text = (SET_STARTER if as_set else RUN_STARTER).format(file=path)
     try:
         with path.open("x", encoding="utf-8") as handle:
@@ -332,7 +332,7 @@ def init(
     except FileExistsError as error:
         raise _fail(f"{path} already exists, and run init never overwrites a file.") from error
     console.print(f"Wrote {path}: a starter {'set' if as_set else 'run'} to edit.")
-    console.print(f"Next: agent ready run validate -f {path}", style="dim")
+    console.print(f"Next: agent-ready run validate -f {path}", style="dim")
 
 
 @run_app.command("validate")
@@ -429,7 +429,7 @@ def bundle_command(
 ) -> None:
     """Bundle saved runs and sets of one site into one file, to share or upload.
 
-    The bundle follows a versioned schema (agent ready run schema --bundle). Without
+    The bundle follows a versioned schema (agent-ready run schema --bundle). Without
     --answers, the prompts and the agents' answers stay here: it carries the goals, the
     verdicts and the signals.
     """
@@ -481,7 +481,7 @@ def view(
     """Show a saved run: its verdict, its signals and the agent's answer."""
     result = _saved(out, ident)
     if result["kind"] != "run":
-        raise _fail(f"{ident} is a set: agent ready run set view {ident}.")
+        raise _fail(f"{ident} is a set: agent-ready run set view {ident}.")
     if spec:
         typer.echo((out / ident / "request.yaml").read_text(encoding="utf-8"), nl=False)
     elif as_json:
@@ -587,7 +587,7 @@ def set_create(
             raise _fail(str(error)) from error
     if not data.get("goals") or not data.get("site"):
         raise _fail(
-            'Give the goals and the site: agent ready run set create "<goal>" --domain example.com.'
+            'Give the goals and the site: agent-ready run set create "<goal>" --domain example.com.'
         )
     request = _request(runs.SetRequest, data)
     chosen = _agents_ready(request.agents)
@@ -640,7 +640,7 @@ def set_create(
         typer.echo(json.dumps(runs.load(folder), indent=2, ensure_ascii=False))
         return
     _print_set(result)
-    console.print(f"Saved: {folder}   ·   Next: agent ready audit {site}", style="dim")
+    console.print(f"Saved: {folder}   ·   Next: agent-ready audit {site}", style="dim")
 
 
 def _print_set(result: dict[str, Any]) -> None:
@@ -683,7 +683,7 @@ def set_view(
     """Show a saved set's report: one table per goal, levels by agents."""
     result = _saved(out, ident)
     if result["kind"] != "set":
-        raise _fail(f"{ident} is a single run: agent ready run view {ident}.")
+        raise _fail(f"{ident} is a single run: agent-ready run view {ident}.")
     if as_json:
         typer.echo(json.dumps(result, indent=2, ensure_ascii=False))
     else:

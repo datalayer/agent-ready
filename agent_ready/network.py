@@ -41,6 +41,11 @@ Two options narrow it further, for a service that fetches for others:
 `standard_ports` fetches only ports 80 and 443, and `decode=False` refuses any
 compressed answer instead of decoding it.
 
+**Named hosts only (`only_hosts`).** For a run that must stay on one site: a
+request to any other host name is refused, whatever the mode, and so is every
+redirect hop that leaves them. The names are compared whole, lowercased, with
+no trailing dot: a subdomain is another host.
+
 A refusal says the address is not public, never what it resolved to.
 """
 
@@ -52,7 +57,7 @@ import os
 import socket
 import urllib.request
 import zlib
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from urllib.parse import urlsplit
 
 import httpx
@@ -94,6 +99,8 @@ NOT_WEBSITES = tuple(
 
 #: The one sentence for a name that is not public, or not found: nothing of what it resolved to.
 NOT_PUBLIC = "The address does not lead to a public website."
+#: The one sentence for a host that is not one of the hosts a transport is kept to.
+OFF_HOSTS = "The address is on another host than the ones this run reads."
 
 Resolve = Callable[[str, int], Awaitable[list[str]]]
 
@@ -289,7 +296,8 @@ class GuardedTransport(httpx.AsyncBaseTransport):
     itself); without it, the environment's proxies are used as httpx would.
 
     `standard_ports` (with `public_only`) fetches only ports 80 and 443. `decode=False` refuses a
-    compressed answer rather than decoding it within the cap.
+    compressed answer rather than decoding it within the cap. `only_hosts` refuses a request,
+    and so a redirect hop, to any host name that is not one of them.
     """
 
     def __init__(
@@ -303,6 +311,7 @@ class GuardedTransport(httpx.AsyncBaseTransport):
         seconds: float = REQUEST_SECONDS,
         resolve: Resolve | None = None,
         factory: Factory | None = None,
+        only_hosts: Iterable[str] | None = None,
     ) -> None:
         self._shared = inner
         self._factory = factory
@@ -310,6 +319,8 @@ class GuardedTransport(httpx.AsyncBaseTransport):
         self.public_only = public_only
         self.standard_ports = standard_ports
         self.decode = decode
+        #: The only host names fetched, or None for any.
+        self.only_hosts = None if only_hosts is None else frozenset(map(_name, only_hosts))
         self._max_bytes = max_bytes
         self._seconds = seconds
         self._resolve = resolve or system_resolve
@@ -371,6 +382,8 @@ class GuardedTransport(httpx.AsyncBaseTransport):
         return await pool.handle_async_request(attempts[-1])
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if self.only_hosts is not None and _name(request.url.host) not in self.only_hosts:
+            raise self._refuse(OFF_HOSTS, request)
         deadline = asyncio.get_running_loop().time() + self._seconds
         headers = httpx.Headers(request.headers)
         headers["accept-encoding"] = "identity"

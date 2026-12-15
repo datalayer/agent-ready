@@ -79,3 +79,11 @@ of your own, `GuardedTransport(inner, max_bytes=…, seconds=…)`.
 Two options narrow it for a service that fetches for other people:
 `standard_ports=True` fetches only ports 80 and 443, and `decode=False`
 refuses a compressed answer instead of decoding it.
+
+## Named hosts only
+
+`Site(url, only_hosts=[…])` (`GuardedTransport(only_hosts=…)`) keeps every
+request, and every redirect hop, to the host names given, whatever the mode.
+The names are compared whole: a subdomain is another host. A request elsewhere
+is refused with "The address is on another host than the ones this run reads."
+A [run by a model](runs#a-run-by-a-model-with-our-own-tools) requires it.

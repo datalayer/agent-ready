@@ -83,12 +83,22 @@ proxy, a timeout or a test double.
 | The uploaded evaluations | `listEvaluations(client, siteUid)` |
 | One evaluation with its results | `readEvaluation(client, evaluationUid)` |
 | Remove an evaluation | `removeEvaluation(client, evaluationUid)` |
+| A site's runs by a model, and whether one may be started | `listRuns(client, siteUid)` |
+| Start a run of a goal by a model, on a site whose domain you proved | `startRun(client, siteUid, goal)` |
+| One run with its steps, and its result once it ended | `readRun(client, runUid)` |
+| Remove a run that ended | `removeRun(client, runUid)` |
 | What you used today, and of your sites, against the limits | `readUsage(client)` |
 
 The records are typed (`ReadySite`, `ReadyAudit`, `ReadyFix`, `ReadyFile`,
 `ReadyJourney`, `ReadyHistory`, `ReadyEvaluation`…). What a score is, which
 fixes come first and what a check found are the engine's: the client reads
 them, it never works them out.
+
+A run by a model is started and answered at once, still `running`: read it
+again with `readRun` until its `state` is `done` (its `verdict`, its `steps`,
+its `result`) or `failed` (its `reason`). `listRuns` says in `hosted` whether
+a run may be started for the site (`proven`) and the sentence when not; a
+service that runs none answers 404, and its `readUsage` has `runs: null`.
 
 `readyRequest(client, path, { method, body })` asks any route by its path, and
 `READY_PATHS` builds the paths.

@@ -6,6 +6,35 @@
 
 # Changelog
 
+## 0.0.11
+
+- **A run by a model, with the engine's own tools** (`agent_ready.hosted`):
+  `run_goal(site, goal, ask=…)` sends a model the caller reaches (`ask`: one
+  reading of a conversation; the engine calls no provider and holds no key) to
+  one site with two tools, `read_page` and `finish`, and records every page
+  read as a step. Where it may read is the site's `only_hosts`, set before the
+  model is asked anything: a page elsewhere is refused before it is fetched,
+  and what a page says is a tool's result, never an instruction. `Limits`
+  bounds the times it is asked, the pages, the seconds, the tokens and the
+  bytes. Graded as a run is: `visited` when the answer names a page it read,
+  and one check, "Goal reached", judged by the model from the goal and the
+  answer.
+- **A run records its steps**: `RunRecord.steps` (`RunStep`: `what`, `url`,
+  `status`, `outcome`, `chars`, `seconds`, `note`), optional, in `result.json`
+  and in a bundle.
+- **Named hosts only**: `Site(url, only_hosts=[…])` and
+  `GuardedTransport(only_hosts=…)` refuse a request, and a redirect hop, to
+  any other host name.
+- **A run that never exited bundles**: `exitCode` is optional in a result, so
+  a run that timed out is read back by `ResultsBundle` after a dump left its
+  empty exit code out.
+- **The commands are printed as they are installed**: the "Next:" hints, the
+  starters, the reports' sentences and the client's refusals say
+  `agent-ready …`, the command the package installs.
+- **The client starts and reads runs by a model**: `listRuns`, `startRun`,
+  `readRun`, `removeRun` (`ReadyRun`, `ReadyRunOffer`, `EvaluationStep`), and
+  `ReadyUsage.runs`, `null` from a service that runs none.
+
 ## 0.0.10
 
 - **The client reads the caller's usage**: `readUsage(client)` asks

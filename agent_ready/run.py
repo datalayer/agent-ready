@@ -21,8 +21,8 @@ Grading is local and says what it is:
 
 Results are saved under `agent-ready-runs/<id>/`: `result.json` follows
 `RunResult` (version `RESULT_VERSION`), checked before it is written. A set of
-results bundled to be shared or uploaded (`agent ready run bundle`) follows
-`ResultsBundle`. Both schemas print with `agent ready run schema --result` and
+results bundled to be shared or uploaded (`agent-ready run bundle`) follows
+`ResultsBundle`. Both schemas print with `agent-ready run schema --result` and
 `--bundle`.
 """
 
@@ -245,6 +245,8 @@ MAX_CITED, MAX_URL = 50, 2048
 MAX_ANSWER, MAX_PROMPT = 20_000, 4_000
 #: The longest reason a judge's verdict keeps.
 MAX_WHY = 500
+#: The most steps a run records, and the longest note of one.
+MAX_STEPS, MAX_NOTE = 40, 500
 
 Verdict = Literal["satisfied", "partial", "unsatisfied", "not_gradable"]
 #: A set's levels of help, and `run` for a single run.
@@ -272,11 +274,27 @@ class GradedCheck(_Result):
     judge: str | None = Field(None, max_length=40)
 
 
+class RunStep(_Result):
+    """One thing a run did on the site, in the shape of a journey's step: a page read (or not),
+    a request refused, the answer given. Recorded by a run whose tools are ours
+    (`agent_ready.hosted`); a coding-agent command line does not say what it fetched."""
+
+    what: str = Field(min_length=1, max_length=80, description="What was done, in a few words.")
+    url: str = Field("", max_length=MAX_URL, description="The page, when the step is about one.")
+    status: int = Field(0, ge=0, le=999, description="The site's status, 0 when none came.")
+    outcome: Literal[
+        "read", "empty", "blocked", "missing", "error", "refused", "answered", "stopped"
+    ]
+    chars: int = Field(0, ge=0, description="The characters there were to read.")
+    seconds: float = Field(ge=0)
+    note: str = Field("", max_length=MAX_NOTE)
+
+
 class RunRecord(_Result):
     """One run: which goal, level, agent and repeat, its signals and its verdict.
 
     `prompt` and `answer` are in the run's folder, not in `result.json`; a bundle made with
-    `--answers` carries them.
+    `--answers` carries them. `steps` is there when the run recorded them.
     """
 
     n: int = Field(ge=1, le=MAX_RUNS)
@@ -284,7 +302,8 @@ class RunRecord(_Result):
     level: ResultLevel
     repeat: int = Field(ge=1, le=MAX_REPEAT)
     agent: str = AgentId
-    exit_code: int | None = Field(alias="exitCode")
+    #: None when the agent never exited (a timeout) or is no command line: left out of a dump.
+    exit_code: int | None = Field(None, alias="exitCode")
     seconds: float = Field(ge=0)
     error: str = Field(max_length=1000)
     visited: bool = Field(description="Whether the answer cites a page of the site.")
@@ -293,6 +312,7 @@ class RunRecord(_Result):
     verdict: Verdict
     prompt: str | None = Field(None, max_length=MAX_PROMPT)
     answer: str | None = Field(None, max_length=MAX_ANSWER)
+    steps: list[RunStep] | None = Field(None, max_length=MAX_STEPS)
 
     @field_validator("cited_urls")
     @classmethod
@@ -357,7 +377,7 @@ class RunResult(_Result):
 
 
 class ResultsBundle(_Result):
-    """Results of one site, bundled to be shared or uploaded: `agent ready run bundle`."""
+    """Results of one site, bundled to be shared or uploaded: `agent-ready run bundle`."""
 
     format: Literal["agent-ready-results"] = BUNDLE_FORMAT
     version: Literal[1] = RESULT_VERSION
@@ -751,7 +771,7 @@ def request_yaml(request: RunRequest | SetRequest) -> str:
     kind = "set" if isinstance(request, SetRequest) else "run"
     data = request.model_dump(exclude_none=True)
     head = (
-        f"# Run it again: agent ready run {'set create ' if kind == 'set' else ''}-f <this file>\n"
+        f"# Run it again: agent-ready run {'set create ' if kind == 'set' else ''}-f <this file>\n"
     )
     return head + yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
 

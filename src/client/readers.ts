@@ -61,10 +61,10 @@ export function bundleOf(text: string, size: number): { bundle: unknown } | { re
   try {
     data = JSON.parse(text);
   } catch {
-    return { refused: 'The file is not JSON: upload the file agent ready run bundle writes.' };
+    return { refused: 'The file is not JSON: upload the file agent-ready run bundle writes.' };
   }
   if (!data || typeof data !== 'object' || (data as { format?: unknown }).format !== 'agent-ready-results') {
-    return { refused: 'The file is not a bundle of results: upload the file agent ready run bundle writes.' };
+    return { refused: 'The file is not a bundle of results: upload the file agent-ready run bundle writes.' };
   }
   return { bundle: data };
 }
