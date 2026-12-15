@@ -1,6 +1,6 @@
 {
   "name": "@datalayer/agent-ready",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "private": true,
   "description": "The web report of agent-ready: a website's readiness for AI agents, in a browser.",
   "type": "module",

@@ -122,7 +122,14 @@ def print_report(
                     (_gain(fix.est_score_gain, fix.bonus), "green"),
                     "  ",
                     (fix.id, "dim"),
+                    ("  an agent server closes it", "cyan") if fix.closed_by_agent_server else "",
                 )
+            )
+        if report.score_with_agent_server is not None:
+            console.print(
+                f"With an agent server on the site: {report.score_with_agent_server}"
+                f"/{report.score_max}.",
+                style="dim",
             )
         console.print()
     if report.report_url:

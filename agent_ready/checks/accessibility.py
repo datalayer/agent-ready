@@ -362,6 +362,7 @@ async def page_size(site: Site) -> Outcome:
         "links to your key pages."
     ),
     spec="https://llmstxt.org",
+    agent_server=True,
 )
 async def llms_txt(site: Site) -> Outcome:
     page = await _llms_txt(site)
@@ -486,6 +487,64 @@ async def markdown_alternate(site: Site) -> Outcome:
                 f"The homepage links its markdown version at {link.href}.", evidence=[home.url]
             )
     return failed("The homepage has no markdown alternate link.", evidence=[home.url])
+
+
+_PAGE_PATH = re.compile(r"/[^/.?#]+/?$")
+
+
+@check(
+    id="markdown-url-fallback",
+    layer="accessibility",
+    name="Markdown at the page's address plus .md",
+    points=2,
+    tier="emerging",
+    why="An agent that cannot send an Accept header still gets a page as markdown by adding "
+    ".md to its address.",
+    fix="Serve each page as markdown at its address followed by .md (/pricing.md for /pricing), "
+    "as text/markdown.",
+)
+async def markdown_url_fallback(site: Site) -> Outcome:
+    home = await _home(site)
+    if home is None:
+        return not_applicable("The homepage could not be read.")
+    base = home.final_url or home.url
+    inner = [
+        url
+        for url in (_fetchable(site, base, anchor.href) for anchor in home.document.anchors)
+        if url and "?" not in url and _PAGE_PATH.search(urlsplit(url).path)
+    ]
+    if not inner:
+        return not_applicable("The homepage links to no other page of the site.")
+    address = inner[0].rstrip("/") + ".md"
+    page = await site.get(address, accept="text/markdown,text/plain;q=0.9")
+    if page.ok and not page.is_html and page.text.strip():
+        return passed(f"{address} serves the page as markdown.", evidence=[page.url])
+    return failed(
+        f"{address} does not answer markdown (the page is {inner[0]}).", evidence=[address]
+    )
+
+
+@check(
+    id="pricing-md",
+    layer="accessibility",
+    name="pricing.md",
+    points=2,
+    tier="emerging",
+    why="A pricing.md gives an agent comparing offers your plans and prices in one small file.",
+    fix="Publish /pricing.md as text/markdown: each plan, its price and currency, and what it "
+    "includes.",
+)
+async def pricing_md(site: Site) -> Outcome:
+    page = await site.get("/pricing.md", accept="text/markdown,text/plain;q=0.9")
+    if not page.ok or page.is_html:
+        return failed("No /pricing.md in markdown.", evidence=[page.url])
+    if _PRICE.search(page.text):
+        return passed("/pricing.md names what the offer costs.", evidence=[page.url])
+    return warned(
+        "/pricing.md answers, but names no price.",
+        fix="Write each plan's price and currency in /pricing.md, or that it is free.",
+        evidence=[page.url],
+    )
 
 
 @check(

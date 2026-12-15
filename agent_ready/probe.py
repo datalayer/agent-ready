@@ -15,6 +15,7 @@ import asyncio
 import json
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urljoin, urlsplit
@@ -23,6 +24,7 @@ import httpx
 
 from agent_ready.__version__ import __version__
 from agent_ready.html import Document, read_html
+from agent_ready.network import GuardedTransport, public_only_by_default
 
 #: What the auditor says it is when no agent is being imitated.
 DEFAULT_USER_AGENT = f"Mozilla/5.0 (compatible; agent-ready/{__version__}; +https://github.com/datalayer/agent-ready)"
@@ -206,7 +208,14 @@ def normalize_target(target: str) -> str:
 
 
 class Site:
-    """The site under audit. Checks read it through `get`, `home` and `robots`."""
+    """The site under audit. Checks read it through `get`, `home` and `robots`.
+
+    Every request goes through `network.GuardedTransport`: each response bounded in size and
+    time, whatever the mode. With `public_only` (by default `AGENT_READY_PUBLIC_ONLY`), only
+    public addresses are fetched, checked after resolution on every redirect hop, and the
+    connection is pinned to the address checked. `transport`, when given, is what the guard
+    sends through; a `client` given is used as it is, unguarded: its owner bounds it.
+    """
 
     def __init__(
         self,
@@ -214,13 +223,17 @@ class Site:
         *,
         client: httpx.AsyncClient | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        public_only: bool | None = None,
     ) -> None:
         self.url = normalize_target(url)
         parts = urlsplit(self.url)
         self.origin = f"{parts.scheme}://{parts.netloc}"
         self.domain = (parts.hostname or "").removeprefix("www.")
+        #: Whether only public addresses are fetched.
+        self.public_only = public_only_by_default() if public_only is None else public_only
+        self.guard = GuardedTransport(transport, public_only=self.public_only)
         self._client = client or httpx.AsyncClient(
-            transport=transport,
+            transport=self.guard,
             follow_redirects=True,
             timeout=TIMEOUT,
             headers={"accept-language": "en"},
@@ -322,6 +335,57 @@ class Site:
                         final_url=str(response.url),
                         redirects=[r.status_code for r in response.history],
                     )
+            except (httpx.HTTPError, OSError, ValueError, LookupError) as error:
+                return Page(url=url, error=f"{type(error).__name__}: {error}".rstrip(": "))
+
+    async def send(
+        self,
+        path: str,
+        payload: Any = None,
+        *,
+        method: str = "POST",
+        headers: dict[str, str] | None = None,
+        accept: str = "application/json",
+        max_bytes: int = MAX_BODY,
+        seconds: float = TIMEOUT,
+        enough: Callable[[bytes], bool] | None = None,
+    ) -> Page:
+        """Send one request with a JSON body, through the same guarded client, and read the answer.
+
+        For a protocol exchange (an MCP session): nothing is cached, since the order of the
+        messages is the exchange. The answer is read to `max_bytes` at most, within `seconds`
+        in all, and reading stops as soon as `enough(body so far)` says so, which is how an
+        event stream the server leaves open is left.
+        """
+        url = self.absolute(path)
+        sent = {"user-agent": DEFAULT_USER_AGENT, "accept": accept, **(headers or {})}
+        content = None
+        if payload is not None:
+            content = json.dumps(payload).encode()
+            sent.setdefault("content-type", "application/json")
+
+        async def exchange() -> Page:
+            async with self._client.stream(method, url, headers=sent, content=content) as response:
+                body = b""
+                async for chunk in response.aiter_bytes():
+                    body += chunk
+                    if len(body) >= max_bytes or (enough is not None and enough(body)):
+                        break
+                return Page(
+                    url=url,
+                    status=response.status_code,
+                    headers={k.lower(): v for k, v in response.headers.items()},
+                    text=body[:max_bytes].decode(response.encoding or "utf-8", errors="replace"),
+                    final_url=str(response.url),
+                    redirects=[r.status_code for r in response.history],
+                )
+
+        async with self._gate:
+            self.requests += 1
+            try:
+                return await asyncio.wait_for(exchange(), seconds)
+            except asyncio.TimeoutError:
+                return Page(url=url, error=f"Timeout: no answer in {seconds:g} seconds")
             except (httpx.HTTPError, OSError, ValueError, LookupError) as error:
                 return Page(url=url, error=f"{type(error).__name__}: {error}".rstrip(": "))
 

@@ -18,7 +18,13 @@ from agent_ready.checks.usability import NO_DEVELOPER_PRODUCT, developer_product
 from agent_ready.model import CheckResult, Report
 from agent_ready.probe import Site
 from agent_ready.registry import CheckSpec, Outcome, catalogue, not_applicable
-from agent_ready.scoring import VERDICTS, grade_of, score_checks, summarize
+from agent_ready.scoring import (
+    VERDICTS,
+    grade_of,
+    score_checks,
+    score_with_agent_server,
+    summarize,
+)
 
 
 def _result(spec: CheckSpec, outcome: Outcome) -> CheckResult:
@@ -37,6 +43,7 @@ def _result(spec: CheckSpec, outcome: Outcome) -> CheckResult:
         spec_url=spec.spec,
         na_reason=outcome.na_reason,
         evidence=outcome.evidence,
+        closed_by_agent_server=spec.agent_server,
     )
 
 
@@ -47,12 +54,18 @@ class AgentReadyAuditor:
     name = "Datalayer"
     sends_to = ""
 
-    def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        transport: httpx.AsyncBaseTransport | None = None,
+        *,
+        public_only: bool | None = None,
+    ) -> None:
         self._transport = transport
+        self._public_only = public_only
 
     async def audit(self, url: str, progress: Progress | None = None) -> Report:
         started = time.monotonic()
-        site = Site(url, transport=self._transport)
+        site = Site(url, transport=self._transport, public_only=self._public_only)
         specs = catalogue()
         done = 0
 
@@ -72,6 +85,8 @@ class AgentReadyAuditor:
 
         try:
             home = await site.home()
+            if site.public_only and home.error.startswith("AddressRefused"):
+                raise ValueError(f"{site.url}: {home.error.split(': ', 1)[1]}")
             checks = list(await asyncio.gather(*(run(spec) for spec in specs)))
         finally:
             await site.close()
@@ -99,4 +114,5 @@ class AgentReadyAuditor:
             layers=layers,
             top_fixes=fixes,
             notes=notes,
+            score_with_agent_server=score_with_agent_server(checks),
         )

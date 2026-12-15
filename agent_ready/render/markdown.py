@@ -72,11 +72,19 @@ def _report_section(report: Report, *, full: bool) -> list[str]:
     if report.top_fixes:
         lines += ["### Fix these first", ""]
         for index, fix in enumerate(report.top_fixes, 1):
+            server = " An agent server on the site closes it." if fix.closed_by_agent_server else ""
             lines.append(
                 f"{index}. **{fix.name}** ({_gain(fix.est_score_gain, fix.bonus)}). "
-                f"{fix.recommendation}"
+                f"{fix.recommendation}{server}"
             )
         lines.append("")
+    if report.score_with_agent_server is not None:
+        lines += [
+            f"With an agent server on the site (discovery files, an OpenAPI description and an "
+            f"MCP server served for it), the score would be {report.score_with_agent_server} "
+            f"out of {report.score_max}.",
+            "",
+        ]
     if not full:
         if report.report_url:
             lines += [f"Full report: {report.report_url}", ""]
@@ -290,6 +298,18 @@ def markdown_report(audit: Audit) -> str:
             f"## Second reading: {report.auditor_name}",
             "",
             *_report_section(report, full=False),
+        ]
+    if audit.files:
+        said = {"drafted": "drafted", "published": "published", "not_drafted": "not drafted"}
+        lines += [
+            "## The files agents look for",
+            "",
+            "| File | State | Why |",
+            "| --- | --- | --- |",
+            *(f"| `{one.path}` | {said[one.state]} | {_cell(one.reason)} |" for one in audit.files),
+            "",
+            f"`agent ready generate-files {main.url}` writes the drafted ones.",
+            "",
         ]
     weights = ", ".join(
         f"{layer.name.lower()} {round(layer.weight)}" for layer in main.layers if layer.weight

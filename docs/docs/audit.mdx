@@ -1,0 +1,218 @@
+---
+sidebar_position: 2
+title: Audit a site
+slug: /audit
+---
+
+# Audit a site
+
+```bash
+agent ready audit https://example.com
+```
+
+You get the score and grade, a bar per layer, the issues of each layer with
+what was found and what to do, and the fixes that count most. Two files are
+written under `agent-ready-reports/<domain>/`: `report.md`, to read or share,
+and `report.json`, for tools.
+
+```text
+Datalayer  localhost  36/100  grade D
+Agents struggle here and often answer from other sources.
+
+Discovery     █████████████░░░░░░░   67%  2/4 passed · 3 not counted  Can an agent find you?
+Accessibility █████████░░░░░░░░░░░   46%  8/30 passed · 5 not counted  Can an agent read you?
+Usability     ██░░░░░░░░░░░░░░░░░░   10%  2/15 passed · 4 not counted  Can an agent use you?
+Payments      ····················  not measured  0/5 passed  Can an agent pay you?
+…
+Fix these first
+ 1. MCP server  +8.8 pts  mcp-server  an agent server closes it
+ 2. ARD (Agentic Resource Discovery)  +7.8 pts  ard
+ 3. Public API  +7.0 pts  public-api
+ …
+With an agent server on the site: 53/100.
+```
+
+(A small test site served on `localhost`, with `AGENT_READY_SITE_ONLY=1`;
+output trimmed.) The fixes an agent server closes, and the last line, are
+explained in [What an agent server closes](./agent-server.mdx).
+
+| Option | What it does |
+| --- | --- |
+| `--with ax` | Adds the reading of an external auditor beside ours (see [Two readings](./ax.mdx)). |
+| `--json` | Prints the audit as JSON and saves nothing. |
+| `--out <folder>` | Where the report files go. `--no-save` writes none. |
+| `--open` | Opens the web report when done. |
+| `--min-score <n>` | Exits with 1 when the score is under `n` (for CI). |
+| `--show-passing`, `--show-skipped` | Lists the passed checks, and those that did not apply. |
+| `--public-only` | Fetches only public addresses (see [How the audit fetches](./fetching.mdx)). |
+
+Exit codes: 0 done, 1 under the minimum score, 2 a wrong command or address
+(an address refused by `--public-only` included), 3 the site or an auditor
+could not be reached.
+
+## See the report in your browser
+
+```bash
+pip install datalayer_agent_ready
+
+agent-ready report https://example.com
+```
+
+One command does three things: it audits the site, starts a small server on
+your machine, and opens the report in your default browser. The terminal says
+where the page is:
+
+```text
+Web report: http://localhost:51234/  (Ctrl-C to stop)
+```
+
+The command keeps running while you read: the page is served from your
+machine, on `localhost` only, and nothing is uploaded. Press Ctrl-C in the
+terminal to stop the server; the page then stops answering.
+
+| Option | What it does |
+| --- | --- |
+| `--port 8080` | Serves on that port. Without it a free port is picked, a new one at each run. |
+| `--no-open` | Starts the server without opening a browser: open the printed address yourself (on a remote machine, forward the port first, for example `ssh -L 8080:localhost:8080 <host>`). |
+| `--local` | Runs our audit only: no external auditor is told the site's address. |
+| `--with <auditor>` | The external auditors shown beside ours (`ax` by default; `agent-ready auditors` lists them). |
+| `--out <folder>` | Where `report.md` and `report.json` are also written (`agent-ready-reports` by default). |
+| `--public-only` | Fetches only public addresses, for this audit and each **Audit again**. |
+
+In the page:
+
+- The score, the four layers and the fixes to do first, with the points each
+  adds. Open a check to see what to do, the spec, the pages that were read,
+  and to copy a prompt for that fix.
+- **Copy the prompt for your coding agent** takes the top fixes together.
+- **Audit again** re-runs the audit after you publish a fix, without
+  restarting the command. It is offered when the sites were audited by this
+  run, not for a saved report.
+- **Markdown** and **JSON** download the report as a file named after the
+  site: `agent-ready-example.com.md` and `agent-ready-example.com.json`
+  (`agent-ready-comparison.…` for several sites).
+
+Other ways to open it:
+
+```bash
+agent-ready report agent-ready-reports/example.com   # a saved report, no new audit
+agent-ready report https://a.example https://b.example   # several sites, on their comparison
+agent-ready audit https://example.com --open         # the terminal audit, then the page
+agent-ready report http://localhost:3000             # a site on your machine
+```
+
+If no browser can be opened, the command says so and prints the address to
+open. "The web report is not built here" appears only in a source checkout: run
+`npm install && npm run build` there once.
+
+The web report shows two readings side by side: ours (Datalayer) and ax's
+(see [Two readings](./ax.mdx)). Pass `--local` to run ours only.
+
+## Compare several sites
+
+```bash
+agent ready audit https://example.com https://example.org https://example.net
+agent ready report https://example.com https://example.org https://example.net
+```
+
+Name several sites and they are compared. `audit` prints one table, the
+readiest site first, and writes `agent-ready-reports/comparison.md` and
+`comparison.json` beside each site's own `report.md`. The comparison has the
+ranking, every auditor's score, the four layers, what each site should fix
+first, and the checks on which the sites differ.
+
+`report` opens the comparison in your browser: pick a site to see its full
+report, and **Comparison** to come back. **Markdown** and **JSON** download
+what is on screen, the comparison or one site's report.
+`agent ready report agent-ready-reports` opens a saved comparison.
+
+With `--min-score`, the command exits with 1 when any of the sites is under it.
+
+## The four layers
+
+| Layer | The question | Weight |
+| --- | --- | --- |
+| Discovery | Can an agent find you? | 20 |
+| Accessibility | Can an agent read you? | 30 |
+| Usability | Can an agent use you? | 35 |
+| Payments | Can an agent pay you? | 15 |
+
+How the score is made:
+
+- Each check earns points in its layer. A layer's result is the points earned
+  over the points possible.
+- A check that does not apply to your site is left out. The checks about an
+  API, its documentation, OAuth, an MCP server or a command-line tool apply
+  only to a site with a product for developers: one that links to
+  documentation or an API, publishes an OpenAPI document or an MCP server
+  card, or has packages of its own on npm or PyPI.
+- A bonus check, emerging standards and every payment protocol included, adds
+  when earned and costs nothing when missed.
+- Each check that has a counterpart in ax, Ora's auditor, sits in the same
+  layer with the same points, so the two scores stay close. They still differ
+  where ax asks a search engine (we ask Wikidata) and where a site answers
+  ax's servers and your machine differently.
+- A layer with nothing to measure gives its weight to the others; payments
+  weighs less when little of it applies.
+- A site that turns agents away at the door (unreachable, or blocking agents)
+  is capped at 25.
+- Grades: A+ from 95, A from 86, B from 70, C from 48, D from 28, F below.
+- A fix's gain is exact: the score with that one check passing, minus the
+  score. So is the score with an agent server.
+
+`agent ready checks` lists all the checks, with the reason an agent cares.
+
+Three questions leave the site: npm and PyPI are asked for the brand's
+packages, and Wikidata for an entity whose official website is the site. Only
+the brand's name (`example` of `example.com`) is sent. Set
+`AGENT_READY_SITE_ONLY=1` to ask nothing outside the site; the checks that
+need those answers then do not apply.
+
+## A live MCP session
+
+When the site declares an MCP server (a server card naming an endpoint, or
+`/mcp` answering as one), the audit connects to it the way an agent's client
+does, over Streamable HTTP and without signing in, and reads what the agent
+would meet:
+
+1. `server/discover`, the first request of the
+   [2026-07-28 revision](https://modelcontextprotocol.io/specification/2026-07-28):
+   no handshake, the protocol version on every request.
+2. For a server of an earlier revision, which does not know that request:
+   `initialize`, then `notifications/initialized`; a session the server gave
+   is ended with a DELETE.
+3. `tools/list`, once: the first page.
+
+No tool is ever called, so the audit changes nothing on your service.
+
+| Check | Points | What it reads |
+| --- | --- | --- |
+| `mcp-handshake` | 1, bonus | The first exchange gets a JSON-RPC result. |
+| `mcp-server-identity` | 1 | The server gives its name and its version. |
+| `mcp-tools-listed` | 3 | `tools/list` gives at least one tool. |
+| `mcp-tool-descriptions` | 4 | Each tool has a description of 20 characters or more. |
+| `mcp-tool-schemas` | 3 | Each `inputSchema` is a JSON Schema object of type `object`, with typed properties and a `required` list that names them. |
+| `mcp-tool-names` | 2 | Each name has 1 to 128 ASCII letters, digits, `_`, `-` and `.`, and is used once. |
+| `mcp-tool-annotations` | 3 | Each tool says `readOnlyHint` or `destructiveHint`. |
+| `mcp-auth-challenge` | 2 | A server that asks for sign-in answers 401 with `WWW-Authenticate: Bearer resource_metadata="…"`, and that document names an authorization server ([RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728)). |
+
+A check on the tools earns its points in proportion to the tools that are
+right, and fails under a third. What applies when:
+
+- **No MCP server**: none of the eight applies, and the score is as before.
+- **The server asks for sign-in**: only `mcp-auth-challenge` is judged. The
+  tools nobody could list are not.
+- **The session does not open**: `mcp-handshake` and `mcp-tools-listed` fail,
+  with the server's answer in a sentence.
+
+The session is capped: 10 seconds a request, 30 seconds in all, 512 kB an
+answer, the first 50 tools examined (the report says when there were more).
+It goes through the same guarded fetching as the rest, so `--public-only`
+refuses a server card that names a local address.
+
+## In CI
+
+```yaml
+- run: pip install datalayer_agent_ready
+- run: agent-ready audit https://example.com --min-score 70 --no-save
+```

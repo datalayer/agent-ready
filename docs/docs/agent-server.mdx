@@ -1,0 +1,78 @@
+---
+sidebar_position: 4
+title: What an agent server closes
+slug: /agent-server
+---
+
+# What an agent server closes
+
+An agent server is a server put in front of a site (or mounted in it) that
+serves the site's discovery files (`robots.txt`, `llms.txt`, an RFC 9727 API
+catalog, an MCP server card), its OpenAPI description, and an MCP server made
+of its API, each call going through a policy first. The open-source
+[`datalayer_agent_server`](https://pypi.org/project/datalayer_agent_server/)
+is one.
+
+Six checks pass by serving one, with no other change to the site:
+
+| Check | What the agent server serves |
+| --- | --- |
+| `robots-txt` | A `robots.txt` naming the crawlers let in. |
+| `llms-txt` | An `llms.txt` with the site's name, description, pages and agent addresses. |
+| `api-catalog` | `/.well-known/api-catalog`, an RFC 9727 linkset. |
+| `mcp-server-card` | `/.well-known/mcp/server-card.json`. |
+| `openapi-spec` | `/openapi.json`, pointed at the public address. |
+| `mcp-server` | An MCP endpoint, one tool per API operation. |
+
+Everything else (the site's pages and their content, its pricing, its trust
+pages, its standing elsewhere such as a known entity) only the site's owner can
+change, and no check of those is said to be closed by a server.
+
+## In a report
+
+Each check and each fix carries `closedByAgentServer`. The report carries
+`scoreWithAgentServer`: the score with every open fix an agent server closes
+passing, computed exactly as a fix's gain is. It is `null` when that would not
+raise the score: nothing open to close, or a site that turns agents away at
+the door (the cap of 25 holds whatever is served).
+
+```text
+Fix these first
+ 1. MCP server  +8.8 pts  mcp-server  an agent server closes it
+ 2. ARD (Agentic Resource Discovery)  +7.8 pts  ard
+ 3. Public API  +7.0 pts  public-api
+ 4. WebMCP tools  +7.0 pts  webmcp
+ 5. OpenAPI description  +6.6 pts  openapi-spec  an agent server closes it
+ 6. OAuth authorization server  +4.4 pts  oauth-metadata
+With an agent server on the site: 53/100.
+```
+
+(A small test site on `localhost` scoring 36; output trimmed.) The markdown
+report adds "An agent server on the site closes it." to those fixes, and the
+same figure under them.
+
+```json
+{
+  "score": 36,
+  "scoreWithAgentServer": 53,
+  "topFixes": [
+    {"id": "mcp-server", "estScoreGain": 8.8, "closedByAgentServer": true, "…": "…"},
+    {"id": "ard", "estScoreGain": 7.8, "closedByAgentServer": false, "…": "…"}
+  ]
+}
+```
+
+## From Python
+
+```python
+from agent_ready.registry import catalogue
+
+served = [spec.id for spec in catalogue() if spec.agent_server]
+
+report = audit.primary
+report.score_with_agent_server            # int, or None
+[fix.id for fix in report.top_fixes if fix.closed_by_agent_server]
+```
+
+A check declares it in the catalogue, `@check(..., agent_server=True)`: one
+source of truth for every report.

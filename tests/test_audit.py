@@ -227,3 +227,50 @@ async def test_checks_for_developers_apply_once_documentation_is_linked(make_tra
     checks = {check.id: check for layer in report.layers for check in layer.checks}
     assert checks["mcp-server"].status == "fail"
     assert checks["public-api"].status in ("fail", "warning")
+
+
+#: The checks an agent server closes by itself: what it serves in front of a site.
+SERVED = {"robots-txt", "llms-txt", "api-catalog", "mcp-server-card", "openapi-spec", "mcp-server"}
+
+
+def test_the_catalogue_says_which_checks_an_agent_server_closes():
+    assert {spec.id for spec in catalogue() if spec.agent_server} == SERVED
+    # What only the site's owner can change is never said to be closed by a server.
+    by_id = {spec.id: spec for spec in catalogue()}
+    for owner_only in ("pricing-readable", "known-entity", "trust-pages", "org-schema"):
+        assert not by_id[owner_only].agent_server
+
+
+async def test_fixes_say_whether_an_agent_server_closes_them(make_transport, good_site):
+    audit = await run_audit(
+        "example.com", auditors=[AgentReadyAuditor(transport=make_transport(good_site))]
+    )
+    report = audit.primary
+    for found in report.checks:
+        assert found.closed_by_agent_server == (found.id in SERVED), found.id
+    for fix in report.top_fixes:
+        assert fix.closed_by_agent_server == (fix.id in SERVED), fix.id
+    # The site has no OpenAPI description and no MCP server: a served agent closes both.
+    by_id = {c.id: c for c in report.checks}
+    assert by_id["openapi-spec"].status == "fail" and by_id["openapi-spec"].closed_by_agent_server
+    assert report.score_with_agent_server is not None
+    assert report.score < report.score_with_agent_server <= 100
+    data = report.to_dict()
+    assert data["scoreWithAgentServer"] == report.score_with_agent_server
+    assert all("closedByAgentServer" in fix for fix in data["topFixes"])
+    assert Audit.from_dict(audit.to_dict()).to_dict() == audit.to_dict()
+
+
+def test_the_score_with_an_agent_server_is_exact_and_leaves_the_checks_as_they_were():
+    from agent_ready.scoring import score_with_agent_server
+
+    served = check("mcp-server", layer="usability", status="fail", score=0, max_score=10)
+    served.closed_by_agent_server = True
+    owner = check("pricing", layer="usability", status="fail", score=0, max_score=10)
+    checks = [served, owner, check("ok", layer="usability", max_score=10)]
+    score, *_ = score_checks(checks)
+    assert score == 33
+    assert score_with_agent_server(checks) == 67
+    assert (served.status, served.score) == ("fail", 0)
+    # Nothing open that a server closes: no second figure.
+    assert score_with_agent_server([owner, check("ok", layer="usability")]) is None

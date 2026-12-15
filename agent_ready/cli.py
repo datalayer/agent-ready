@@ -50,30 +50,73 @@ def _fail(sentence: str, code: int) -> typer.Exit:
 SITES_AT_ONCE = 3
 
 
-async def _audit_sites(urls: list[str], external: list[str], progress=None):
+#: `--public-only`, as each command that fetches a site takes it.
+PUBLIC_ONLY_HELP = (
+    "Fetch only public addresses: refuse loopback, private, link-local and reserved ones, "
+    "after resolution, on every redirect (also AGENT_READY_PUBLIC_ONLY=1)."
+)
+
+
+def _public_only_option() -> Optional[bool]:
+    return typer.Option(None, "--public-only/--any-address", help=PUBLIC_ONLY_HELP)
+
+
+async def _site_files(url: str, public_only: Optional[bool]):
+    """The files agents look for on the site, drafted or not, each with its state and why."""
+    from agent_ready.generate import draft_files
+    from agent_ready.probe import Site
+
+    site = Site(url, public_only=public_only)
+    try:
+        return (await draft_files(site)).site_files()
+    except ValueError as error:
+        errors.print(f"No files drafted: {error}", style="dim")
+        return []
+    finally:
+        await site.close()
+
+
+async def _audit_sites(
+    urls: list[str],
+    external: list[str],
+    progress=None,
+    public_only: Optional[bool] = None,
+    files: bool = False,
+):
+    """Audit each site, a few at a time. With `files`, draft its files too (the web report)."""
     from agent_ready.auditors import run_audit
 
     gate = asyncio.Semaphore(SITES_AT_ONCE)
 
     async def one(index: int, url: str):
         async with gate:
-            return await run_audit(
+            audit = await run_audit(
                 url,
+                public_only=public_only,
                 external=external,
                 progress=progress
                 and (lambda done, total, what: progress(index, done, total, what)),
             )
+            if files:
+                audit.files = await _site_files(audit.url, public_only)
+            return audit
 
     return list(await asyncio.gather(*(one(index, url) for index, url in enumerate(urls))))
 
 
-def _audit(urls: list[str], external: list[str], quiet: bool):
+def _audit(
+    urls: list[str],
+    external: list[str],
+    quiet: bool,
+    public_only: Optional[bool] = None,
+    files: bool = False,
+):
     """Audit each site, a few at a time, and return the audits in the order asked."""
     from agent_ready.auditors import AuditorUnavailable
 
     try:
         if quiet:
-            return asyncio.run(_audit_sites(urls, external))
+            return asyncio.run(_audit_sites(urls, external, public_only=public_only, files=files))
         with Progress(
             TextColumn("[bold]Auditing"),
             BarColumn(bar_width=24),
@@ -93,7 +136,7 @@ def _audit(urls: list[str], external: list[str], quiet: bool):
                     description=what if len(urls) == 1 else f"{urls[index]}: {what}",
                 )
 
-            return asyncio.run(_audit_sites(urls, external, progress))
+            return asyncio.run(_audit_sites(urls, external, progress, public_only, files))
     except ValueError as error:
         raise _fail(str(error), 2) from error
     except AuditorUnavailable as error:
@@ -148,14 +191,21 @@ def _saved(target: str):
         raise _fail(f"{path} is not an agent-ready report ({error}).", 2) from error
 
 
-def _load(targets: list[str], external: list[str], quiet: bool = False):
+def _load(
+    targets: list[str],
+    external: list[str],
+    quiet: bool = False,
+    public_only: Optional[bool] = None,
+    files: bool = False,
+):
     """The audits of the targets, in order: saved reports are read, sites audited.
 
     Returns the audits and the addresses that were audited now.
     """
     loaded = {target: _saved(target) for target in targets}
     urls = [target for target, audits in loaded.items() if audits is None]
-    fresh = dict(zip(urls, _audit(urls, external, quiet), strict=True)) if urls else {}
+    audited = _audit(urls, external, quiet, public_only, files) if urls else []
+    fresh = dict(zip(urls, audited, strict=True))
     audits = []
     for target in loaded:
         audits += loaded[target] or [fresh[target]]
@@ -199,6 +249,7 @@ def audit(
     show_skipped: bool = typer.Option(
         False, "--show-skipped", help="List the checks that did not apply too."
     ),
+    public_only: Optional[bool] = _public_only_option(),
 ) -> None:
     """Score a site's readiness for AI agents and list what to fix first.
 
@@ -207,7 +258,7 @@ def audit(
     from agent_ready.render import print_audit, print_comparison
     from agent_ready.web.server import audits_data
 
-    results = _once(_audit(urls, external, quiet=as_json))
+    results = _once(_audit(urls, external, quiet=as_json, public_only=public_only))
     if as_json:
         typer.echo(json.dumps(audits_data(results), indent=2, ensure_ascii=False))
     else:
@@ -231,7 +282,15 @@ def audit(
             style="dim",
         )
     if open_web and not as_json:
-        _serve(results, urls, external, out if save else None, port=None, open_browser=True)
+        _serve(
+            results,
+            urls,
+            external,
+            out if save else None,
+            port=None,
+            open_browser=True,
+            public_only=public_only,
+        )
     if min_score is not None:
         under = [a for a in results if a.primary.score < min_score]
         if len(results) == 1 and under:
@@ -243,12 +302,12 @@ def audit(
             raise _fail(f"Under the required minimum {min_score}: {names}.", 1)
 
 
-def _serve(results, urls, external, out, *, port, open_browser) -> None:
+def _serve(results, urls, external, out, *, port, open_browser, public_only=None) -> None:
     """Serve the web report. `urls` are the sites to audit again, when all were audited now."""
     from agent_ready.web import WebReportNotBuilt, serve_report
 
     def rescan():
-        return asyncio.run(_audit_sites(urls, external))
+        return asyncio.run(_audit_sites(urls, external, public_only=public_only, files=True))
 
     def saved(audits) -> None:
         if out is not None:
@@ -294,6 +353,7 @@ def report(
     open_browser: bool = typer.Option(
         True, "--open/--no-open", help="Open the report in a browser."
     ),
+    public_only: Optional[bool] = _public_only_option(),
 ) -> None:
     """Audit a site and show the report in a web browser.
 
@@ -310,7 +370,7 @@ def report(
                 f"{name} scans from {sends_to}: the address is sent there (--local to skip).",
                 style="dim",
             )
-    results, urls = _load(targets, external)
+    results, urls = _load(targets, external, public_only=public_only, files=True)
     fresh = len(urls) == len(targets)
     if fresh:
         markdown, _ = _save(results, out)
@@ -333,6 +393,7 @@ def report(
         out if fresh else None,
         port=port,
         open_browser=open_browser,
+        public_only=public_only,
     )
 
 
@@ -344,11 +405,12 @@ def fix(
     check: list[str] = typer.Option(
         [], "--check", "-c", help="A check to fix, by id. Default: the top fixes."
     ),
+    public_only: Optional[bool] = _public_only_option(),
 ) -> None:
     """Print a prompt that tells a coding agent what to fix, most valuable first."""
     from agent_ready.render import fix_prompt
 
-    results, _ = _load([target], [], quiet=True)
+    results, _ = _load([target], [], quiet=True, public_only=public_only)
     try:
         typer.echo(fix_prompt(results[0].primary, check or None))
     except ValueError as error:
@@ -427,13 +489,14 @@ def generate_files(
     ),
     force: bool = typer.Option(False, "--force", help="Replace drafts already there."),
     as_json: bool = typer.Option(False, "--json", help="Print the drafts as JSON, write nothing."),
+    public_only: Optional[bool] = _public_only_option(),
 ) -> None:
     """Draft the files agents look for that the site does not publish yet."""
     from agent_ready.generate import draft_files, write_drafts
     from agent_ready.probe import Site
 
     async def run():
-        site = Site(url)
+        site = Site(url, public_only=public_only)
         try:
             return await draft_files(site)
         finally:
@@ -466,8 +529,9 @@ def generate_files(
         )
         for note in draft.notes:
             console.print(f"      {note}", style="dim")
-    for path, why in drafts.not_drafted.items():
-        console.print(f"[yellow]not drafted[/yellow] {path}  [dim]{why}[/dim]")
+    for path, left in drafts.not_drafted.items():
+        said = "published" if left.state == "published" else "not drafted"
+        console.print(f"[yellow]{said}[/yellow] {path}  [dim]{left.reason}[/dim]")
     console.print(
         f"Next: read the drafts, publish each at its path on {drafts.domain}, "
         f"then agent ready audit {url}",
@@ -486,6 +550,7 @@ def journey(
         help="What it looks for (pricing, docs, contact, about, signup), else the first linked.",
     ),
     as_json: bool = typer.Option(False, "--json", help="The journey as JSON."),
+    public_only: Optional[bool] = _public_only_option(),
 ) -> None:
     """Replay the route an agent takes on a site and show where it stops.
 
@@ -497,7 +562,7 @@ def journey(
     from agent_ready.probe import Site
 
     async def run():
-        site = Site(url)
+        site = Site(url, public_only=public_only)
         try:
             return await run_journey(site, agent=agent, intent=intent)
         finally:

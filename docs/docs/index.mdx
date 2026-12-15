@@ -4,6 +4,8 @@ title: Agent Ready
 slug: /
 ---
 
+import DocCardList from '@theme/DocCardList';
+
 # 🎯 Agent Ready
 
 Agents now read the web for people. Agent Ready measures how well an AI agent
@@ -18,277 +20,33 @@ agent-ready audit https://example.com
 The same commands are `agent ready …` with the `agent` CLI installed, and
 `datalayer agent ready …` with the Datalayer CLI.
 
-## Audit a site
+The loop is: audit, fix, audit again.
 
 ```bash
+agent ready audit https://example.com            # where you stand
+agent ready fix https://example.com              # a prompt for your coding agent
+agent ready generate-files https://example.com   # drafts of the missing files
+# publish, then
 agent ready audit https://example.com
+agent ready journey https://example.com          # the route an agent takes
+agent ready run "Find the pricing" --domain example.com   # a real agent, graded
 ```
 
-You get the score and grade, a bar per layer, the issues of each layer with
-what was found and what to do, and the fixes that count most. Two files are
-written under `agent-ready-reports/<domain>/`: `report.md`, to read or share,
-and `report.json`, for tools.
+`agent ready learn` prints these steps.
 
-| Option | What it does |
-| --- | --- |
-| `--with ax` | Adds the reading of an external auditor beside ours (see below). |
-| `--json` | Prints the audit as JSON and saves nothing. |
-| `--out <folder>` | Where the report files go. `--no-save` writes none. |
-| `--open` | Opens the web report when done. |
-| `--min-score <n>` | Exits with 1 when the score is under `n` (for CI). |
-| `--show-passing`, `--show-skipped` | Lists the passed checks, and those that did not apply. |
+- [Audit a site](./audit.mdx): the score, the four layers, the report in your
+  browser, several sites compared, and the audit in CI.
+- [Fix what the audit found](./fix.mdx): a prompt for your coding agent, and
+  drafts of the files agents look for, each with its state.
+- [What an agent server closes](./agent-server.mdx): the fixes that serving an
+  agent server on your site closes, and the score you would have with one.
+- [How the audit fetches](./fetching.mdx): bounded answers always, and a
+  public-only mode for a server that audits addresses other people type.
+- [Follow an agent, audit WebMCP tools](./journey.mdx): the route an agent
+  takes on your site, and the tools a page registers.
+- [Run a real agent on a goal](./runs.mdx): the coding agents installed on
+  your machine, graded, and their results as documents you can share.
+- [Two readings: Datalayer and ax](./ax.mdx): our reading beside Ora's, and
+  the commands of the two side by side.
 
-Exit codes: 0 done, 1 under the minimum score, 2 a wrong command or address,
-3 the site or an auditor could not be reached.
-
-## See the report in your browser
-
-```bash
-pip install datalayer_agent_ready
-
-agent-ready report https://example.com
-```
-
-One command does three things: it audits the site, starts a small server on
-your machine, and opens the report in your default browser. The terminal says
-where the page is:
-
-```text
-Web report: http://localhost:51234/  (Ctrl-C to stop)
-```
-
-The command keeps running while you read: the page is served from your
-machine, on `localhost` only, and nothing is uploaded. Press Ctrl-C in the
-terminal to stop the server; the page then stops answering.
-
-| Option | What it does |
-| --- | --- |
-| `--port 8080` | Serves on that port. Without it a free port is picked, a new one at each run. |
-| `--no-open` | Starts the server without opening a browser: open the printed address yourself (on a remote machine, forward the port first, for example `ssh -L 8080:localhost:8080 <host>`). |
-| `--local` | Runs our audit only: no external auditor is told the site's address. |
-| `--with <auditor>` | The external auditors shown beside ours (`ax` by default; `agent-ready auditors` lists them). |
-| `--out <folder>` | Where `report.md` and `report.json` are also written (`agent-ready-reports` by default). |
-
-In the page:
-
-- The score, the four layers and the fixes to do first, with the points each
-  adds. Open a check to see what to do, the spec, the pages that were read,
-  and to copy a prompt for that fix.
-- **Copy the prompt for your coding agent** takes the top fixes together.
-- **Audit again** re-runs the audit after you publish a fix, without
-  restarting the command. It is offered when the sites were audited by this
-  run, not for a saved report.
-- **Markdown** and **JSON** download the report as a file named after the
-  site: `agent-ready-example.com.md` and `agent-ready-example.com.json`
-  (`agent-ready-comparison.…` for several sites).
-
-Other ways to open it:
-
-```bash
-agent-ready report agent-ready-reports/example.com   # a saved report, no new audit
-agent-ready report https://a.example https://b.example   # several sites, on their comparison
-agent-ready audit https://example.com --open         # the terminal audit, then the page
-agent-ready report http://localhost:3000             # a site on your machine
-```
-
-If no browser can be opened, the command says so and prints the address to
-open. "The web report is not built here" appears only in a source checkout: run
-`npm install && npm run build` there once.
-
-The web report shows two readings side by side: ours (Datalayer) and ax's
-(see [Two readings](#two-readings-datalayer-and-ax)). Pass `--local` to run
-ours only.
-
-## Compare several sites
-
-```bash
-agent ready audit https://example.com https://example.org https://example.net
-agent ready report https://example.com https://example.org https://example.net
-```
-
-Name several sites and they are compared. `audit` prints one table, the
-readiest site first, and writes `agent-ready-reports/comparison.md` and
-`comparison.json` beside each site's own `report.md`. The comparison has the
-ranking, every auditor's score, the four layers, what each site should fix
-first, and the checks on which the sites differ.
-
-`report` opens the comparison in your browser: pick a site to see its full
-report, and **Comparison** to come back. **Markdown** and **JSON** download
-what is on screen, the comparison or one site's report.
-`agent ready report agent-ready-reports` opens a saved comparison.
-
-With `--min-score`, the command exits with 1 when any of the sites is under it.
-
-## The four layers
-
-| Layer | The question | Weight |
-| --- | --- | --- |
-| Discovery | Can an agent find you? | 20 |
-| Accessibility | Can an agent read you? | 30 |
-| Usability | Can an agent use you? | 35 |
-| Payments | Can an agent pay you? | 15 |
-
-How the score is made:
-
-- Each check earns points in its layer. A layer's result is the points earned
-  over the points possible.
-- A check that does not apply to your site is left out. The checks about an
-  API, its documentation, OAuth, an MCP server or a command-line tool apply
-  only to a site with a product for developers: one that links to
-  documentation or an API, publishes an OpenAPI document or an MCP server
-  card, or has packages of its own on npm or PyPI.
-- A bonus check, emerging standards and every payment protocol included, adds
-  when earned and costs nothing when missed.
-- Each check that has a counterpart in ax, Ora's auditor, sits in the same
-  layer with the same points, so the two scores stay close. They still differ
-  where ax asks a search engine (we ask Wikidata) and where a site answers
-  ax's servers and your machine differently.
-- A layer with nothing to measure gives its weight to the others; payments
-  weighs less when little of it applies.
-- A site that turns agents away at the door (unreachable, or blocking agents)
-  is capped at 25.
-- Grades: A+ from 95, A from 86, B from 70, C from 48, D from 28, F below.
-
-`agent ready checks` lists all the checks, with the reason an agent cares.
-
-Three questions leave the site: npm and PyPI are asked for the brand's
-packages, and Wikidata for an entity whose official website is the site. Only
-the brand's name (`example` of `example.com`) is sent. Set
-`AGENT_READY_SITE_ONLY=1` to ask nothing outside the site; the checks that
-need those answers then do not apply.
-
-## Fix what the audit found
-
-```bash
-agent ready fix https://example.com                    # the top fixes
-agent ready fix https://example.com --check llms-txt   # one check
-```
-
-This prints a prompt for a coding agent. Paste it where your site's code is.
-
-```bash
-agent ready generate-files https://example.com
-```
-
-This drafts the files agents look for that your site does not publish yet:
-`llms.txt`, a `robots.txt` edit (your lines left as they are, one group added
-for the AI search crawlers and agents your `*` rules turn away, a `Sitemap:`
-line for a sitemap that answers), `.well-known/ai-catalog.json`,
-`.well-known/ard.json`, `.well-known/poppy.json`, `.well-known/api-catalog`
-when the site has an OpenAPI description, and an MCP server card for each live
-MCP server without one. They are written under `agent-ready-files/<domain>/`
-(`--out` to change it), from what your site already publishes. A file you
-already publish is skipped with the reason. Nothing is replaced without
-`--force`: exit 2 when files are there, 3 when the site does not answer.
-`--json` prints the drafts as one bundle and writes nothing.
-
-```bash
-agent ready skill --install
-```
-
-This installs a skill (`.claude/skills/agent-ready/SKILL.md`) that teaches a
-coding agent the loop: audit, fix, audit again.
-
-## Follow an agent on your site
-
-```bash
-agent ready journey https://example.com
-agent ready journey https://example.com --agent ChatGPT-User --intent pricing --json
-```
-
-This replays the route an agent takes with a buyer's question: robots.txt, the
-homepage, llms.txt, the catalog, then the page with the answer. Each step says
-whether the agent was let in, how much it could read and how long it waited.
-No model is involved. Intents: `pricing`, `docs`, `contact`, `about`,
-`signup`; without `--intent`, the first the homepage links to, and the output
-says which. The verdict is `satisfied`, `partial`, `unsatisfied` or
-`not_gradable`, marked `blocked` when the site answered 401, 403 or 429. The
-exit code is 0 whatever the verdict, 2 for a wrong command.
-
-## Audit a page's WebMCP tools
-
-```bash
-pip install 'datalayer_agent_ready[webmcp]'
-agent ready webmcp-audit http://localhost:3000 --min-score 70
-```
-
-This opens the page in a headless Chrome you already have (`CHROME_PATH`, else
-the standard places; nothing is downloaded), records the tools it registers
-with `navigator.modelContext.registerTool` or `provideContext`, and reads its
-`<form toolname>` tools. Each tool is scored out of 100 on its name, its
-description, its input schema, typed and described inputs, and a name no other
-tool has; the page's score is their mean, 0 with no tool. `--chrome-endpoint`
-uses a Chrome you started with `--remote-debugging-port`. Set
-`AGENT_READY_WEBMCP_NO_SANDBOX=1` only in a container where Chrome's sandbox
-cannot start. Exit codes: 0 done, 1 under `--min-score`, 2 a wrong command, no
-Chrome or a page that does not load, 3 a failed capture.
-
-## Run a real agent on a goal
-
-```bash
-agent ready run agents
-agent ready run "Find how much the team plan costs" --domain example.com --agent claude-code
-agent ready run set create "Find the pricing" "Find how to create an API key" --domain example.com \
-  --agents claude-code,codex --levels need,brand,exact --exact https://example.com/pricing --repeat 2
-```
-
-The agents are the coding-agent command lines installed on your machine:
-Claude Code (`claude -p`), Codex (`codex exec`) and Gemini CLI (`gemini -p`).
-Each run starts one without a shell, the prompt as one argument, in a new
-temporary folder, with a timeout (`--timeout`, 300 s), one run after the other.
-A run is `not_gradable` when the agent does not answer; otherwise it is
-`satisfied` when the answer cites the site and no check fails, `unsatisfied`
-when checks were graded and none passed, `partial` otherwise. A check
-(`--check`) is judged by another installed agent, asked for a JSON verdict.
-
-A set runs every goal at every level of help (`need`, `brand`, `docs`,
-`exact`) with every agent, `--repeat` times, at most 200 runs. It shows a
-preview and asks before launching (`--yes` when no one is at a terminal). The
-report is one table per goal, levels by agents, each cell `N of M` satisfied,
-with the runs to look at again. A small number of runs is an early signal.
-Everything is saved under `agent-ready-runs/<id>/`; `run view`, `run set view`
-and `run set list` read it back. `run init`, `run validate -f` and `run schema`
-work with request files (YAML or JSON).
-
-`agent ready learn` prints the whole loop, from a first audit to a run.
-
-## Two readings: Datalayer and ax
-
-```bash
-agent ready report https://example.com            # Datalayer and ax
-agent ready report https://example.com --local    # Datalayer only
-agent ready audit https://example.com --with ax   # both, in the terminal and the markdown
-```
-
-[ax](https://github.com/ora/ax) is Ora's auditor. The web report asks it by
-default and shows its reading beside ours: the two scores, the grade and each
-of the four layers, in one table. Pick a row to see that reading in full. The
-two auditors have their own checks and weights, so their scores differ: read
-them as two opinions.
-
-ax scans from Ora's servers, so this sends your site's address to ora.ai:
-`--local` skips it. It needs Node.js (it runs with `npx`);
-`agent ready auditors` says whether it can run here. When ax cannot run, the
-report says why and shows ours.
-
-## In CI
-
-```yaml
-- run: pip install datalayer_agent_ready
-- run: agent-ready audit https://example.com --min-score 70 --no-save
-```
-
-## agent-ready and ax
-
-[ax](https://github.com/ora/ax), Ora's command line, is our reference. ax sends
-its commands to Ora's hosted service; agent-ready runs them on your machine,
-with no account and no key.
-
-| ax | agent-ready |
-| --- | --- |
-| `audit` | `audit`, from your machine. No `--tunnel` (a local site is audited directly) and no `--force` (no scan cache). |
-| `webmcp-audit` | `webmcp-audit`, scored on your machine by name, description and schema, with nothing uploaded. |
-| `journey` | `journey`, a replay with no model, in ax's verdicts. A real agent is `run`. |
-| `run`, `run set`, `run init`, `run validate`, `run schema`, `run view` | The same commands, with the coding agents installed here, graded locally, saved under `agent-ready-runs/`. |
-| `skill`, `generate-files`, `learn` | The same, from this package and from the site read now. |
-| `login`, `whoami`, `logout`, `secrets`, `front` | Not implemented: there is no account, no secret store and no hosted front. |
+<DocCardList />

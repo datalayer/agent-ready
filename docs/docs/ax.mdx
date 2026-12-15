@@ -1,0 +1,40 @@
+---
+sidebar_position: 8
+title: "Two readings: Datalayer and ax"
+slug: /ax
+---
+
+# Two readings: Datalayer and ax
+
+```bash
+agent ready report https://example.com            # Datalayer and ax
+agent ready report https://example.com --local    # Datalayer only
+agent ready audit https://example.com --with ax   # both, in the terminal and the markdown
+```
+
+[ax](https://github.com/ora/ax) is Ora's auditor. The web report asks it by
+default and shows its reading beside ours: the two scores, the grade and each
+of the four layers, in one table. Pick a row to see that reading in full. The
+two auditors have their own checks and weights, so their scores differ: read
+them as two opinions.
+
+ax scans from Ora's servers, so this sends your site's address to ora.ai:
+`--local` skips it. It needs Node.js (it runs with `npx`);
+`agent ready auditors` says whether it can run here. When ax cannot run, the
+report says why and shows ours. `--public-only` guards our requests only: ax
+fetches from Ora's servers.
+
+## agent-ready and ax, command by command
+
+[ax](https://github.com/ora/ax), Ora's command line, is our reference. ax sends
+its commands to Ora's hosted service; agent-ready runs them on your machine,
+with no account and no key.
+
+| ax | agent-ready |
+| --- | --- |
+| `audit` | `audit`, from your machine. No `--tunnel` (a local site is audited directly) and no `--force` (no scan cache). |
+| `webmcp-audit` | `webmcp-audit`, scored on your machine by name, description and schema, with nothing uploaded. |
+| `journey` | `journey`, a replay with no model, in ax's verdicts. A real agent is `run`. |
+| `run`, `run set`, `run init`, `run validate`, `run schema`, `run view` | The same commands, with the coding agents installed here, graded locally, saved under `agent-ready-runs/`. `run bundle` writes them as one file to share. |
+| `skill`, `generate-files`, `learn` | The same, from this package and from the site read now. |
+| `login`, `whoami`, `logout`, `secrets`, `front` | Not implemented: there is no account, no secret store and no hosted front. |

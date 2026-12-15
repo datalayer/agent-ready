@@ -249,7 +249,7 @@ async def test_the_capture_reads_registered_and_declared_tools(quick):
                 "description": "Search the catalogue for products by name.",
                 "inputSchema": GOOD_SCHEMA,
                 "source": "registerTool",
-                "entryPoint": "navigator",
+                "entryPoint": "toolManager",
             },
             {
                 "name": "cart",
@@ -272,14 +272,110 @@ async def test_the_capture_reads_registered_and_declared_tools(quick):
     finally:
         cdp.close()
     assert [tool.name for tool in capture.tools] == ["search_products", "cart", "book_table"]
-    assert [tool.entry_point for tool in capture.tools] == ["navigator", "provideContext", "form"]
+    assert [tool.entry_point for tool in capture.tools] == ["toolManager", "provideContext", "form"]
     assert capture.tools[2].via == "declarative"
     assert capture.browser == "HeadlessChrome/131.0" and not capture.native_api
     assert capture.errors == ["duplicate tool name"]
     # The first pass runs with nothing installed, the second with the recorder.
     assert browser.sessions == 2 and len(browser.scripts) == 1
     assert "registerTool" in browser.scripts[0] and "provideContext" in browser.scripts[0]
+    assert "toolManager" in browser.scripts[0] and "naturalLanguageProperties" in browser.scripts[0]
     assert browser.methods.count("Target.disposeBrowserContext") == 2
+
+
+def run_shim(page_script: str) -> dict:
+    """The recorder, then a page's script, in Node with a bare window; what it recorded."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is not installed: the recorder's JavaScript is not run.")
+    program = (
+        "const window = {navigator: {}, document: {}}; window.window = window;\n"
+        "const {navigator, document} = window;\n"
+        "const done = [];\n"
+        f"{webmcp.SHIM}\n"
+        f"{page_script}\n"
+        "Promise.allSettled(done).then(settled => console.log(JSON.stringify({\n"
+        f"  snapshot: window.{webmcp.CAPTURE_GLOBAL}.snapshot(),\n"
+        "  settled: settled.map(one => one.status),\n"
+        f"  native: {webmcp.NATIVE_PROBE},\n"
+        "})));\n"
+    )
+    ran = subprocess.run(  # noqa: S603 - Node on a script written here
+        [node, "-e", program], capture_output=True, text=True, timeout=30, check=True
+    )
+    return json.loads(ran.stdout)
+
+
+def test_the_recorder_reads_the_tool_manager_and_the_model_context_in_both_shapes():
+    said = run_shim(
+        """
+        done.push(window.toolManager.registerTool({
+          name: "search_products",
+          naturalLanguageProperties: {
+            description: "Search the catalogue for products by name.",
+            inputSchema: {type: "object", properties: {q: {type: "string"}}},
+            outputSchema: {type: "object"},
+            annotations: {readOnlyHint: true},
+          },
+          execute: async () => { throw new Error("never called"); },
+        }));
+        done.push(document.modelContext.registerTool({
+          name: "book_table",
+          description: "Book a table for a number of people.",
+          inputSchema: {type: "object", properties: {}},
+          annotations: {consequentialHint: true},
+          execute: async () => { throw new Error("never called"); },
+        }));
+        done.push(navigator.modelContext.registerTool({
+          name: "get_menu",
+          naturalLanguageProperties: {description: "Read today's menu, with prices."},
+          execute: async () => "",
+        }));
+        """
+    )
+    tools = {tool["name"]: tool for tool in said["snapshot"]["tools"]}
+    assert said["settled"] == ["fulfilled"] * 3 and said["native"] is True
+    assert [
+        tools[name]["entryPoint"] for name in ("search_products", "book_table", "get_menu")
+    ] == [
+        "toolManager",
+        "document",
+        "navigator",
+    ]
+    assert tools["search_products"]["shape"] == "naturalLanguageProperties"
+    assert tools["search_products"]["description"] == "Search the catalogue for products by name."
+    assert tools["search_products"]["inputSchema"]["properties"] == {"q": {"type": "string"}}
+    assert tools["search_products"]["annotations"] == {"readOnlyHint": True}
+    assert tools["book_table"]["shape"] == "flat"
+    assert tools["book_table"]["description"] == "Book a table for a number of people."
+    assert tools["book_table"]["annotations"] == {"consequentialHint": True}
+    assert tools["get_menu"]["description"] == "Read today's menu, with prices."
+
+
+def test_the_recorder_follows_a_signal_and_never_calls_a_tool():
+    said = run_shim(
+        """
+        const gone = new AbortController();
+        done.push(window.toolManager.registerTool(
+          {name: "pay_order", naturalLanguageProperties: {description: "Pay the open order."},
+           execute: async () => ""}, {signal: gone.signal}));
+        gone.abort();
+        const never = new AbortController();
+        never.abort(new Error("aborted before"));
+        done.push(window.toolManager.registerTool(
+          {name: "send_form", execute: async () => ""}, {signal: never.signal}));
+        done.push(window.toolManager.registerTool({name: "", execute: async () => ""}));
+        done.push(document.modelContext.executeTool({name: "pay_order"}));
+        done.push(window.toolManager.registerTool({name: "list_orders", execute: async () => ""}));
+        """
+    )
+    assert said["settled"] == ["fulfilled", "rejected", "rejected", "rejected", "fulfilled"]
+    # Unregistered by its signal, refused by an aborted one, refused with no name: one tool left.
+    assert [tool["name"] for tool in said["snapshot"]["tools"]] == ["list_orders"]
+    assert said["snapshot"]["errors"] == ["a tool was registered with no name"]
 
 
 async def test_a_page_that_does_not_load_is_said(quick):

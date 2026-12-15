@@ -218,6 +218,11 @@ def start(
         "kind": "run",
         "createdAt": runs.now(),
         "site": site,
+        "goals": [request.goal],
+        "agents": [chosen.id],
+        "levels": ["run"],
+        "repeat": 1,
+        "notes": [],
         "runs": [{"n": 1, "goal": 1, "level": "run", "repeat": 1, **record}],
     }
     folder = runs.save(out / ident, result, request)
@@ -389,9 +394,74 @@ def validate(
 @run_app.command("schema")
 def schema_command(
     as_set: bool = typer.Option(False, "--set", help="The schema of a set's request."),
+    result: bool = typer.Option(
+        False, "--result", help="The schema of a saved result.json (a run or a set)."
+    ),
+    as_bundle: bool = typer.Option(
+        False, "--bundle", help="The schema of a bundle of results (run bundle)."
+    ),
 ) -> None:
-    """Print the JSON Schema of a request file."""
-    typer.echo(json.dumps(runs.schema("set" if as_set else "run"), indent=2))
+    """Print the JSON Schema of a request file, a saved result or a bundle of results."""
+    if sum((as_set, result, as_bundle)) > 1:
+        raise _fail("Ask for one schema: --set, --result or --bundle.")
+    kind = "set" if as_set else "result" if result else "bundle" if as_bundle else "run"
+    typer.echo(json.dumps(runs.schema(kind), indent=2))
+
+
+@run_app.command("bundle")
+def bundle_command(
+    ids: Optional[list[str]] = typer.Argument(
+        None, metavar="[ID]...", help="The runs and sets to bundle, else every one of the site."
+    ),
+    site: Optional[str] = typer.Option(
+        None, "--site", "-d", help="Bundle every run and set of this site."
+    ),
+    file: Path = typer.Option(
+        Path("agent-ready-results.json"),
+        "--file",
+        "-f",
+        help="The bundle to write ('-' prints it).",
+    ),
+    answers: bool = typer.Option(
+        False, "--answers", help="Carry each run's prompt and the agent's answer too."
+    ),
+    out: Path = _out_option(),
+) -> None:
+    """Bundle saved runs and sets of one site into one file, to share or upload.
+
+    The bundle follows a versioned schema (agent ready run schema --bundle). Without
+    --answers, the prompts and the agents' answers stay here: it carries the goals, the
+    verdicts and the signals.
+    """
+    if ids:
+        folders = [out / ident for ident in ids]
+    elif site:
+        try:
+            folders = runs.saved_results(out, site)
+        except ValueError as error:
+            raise _fail(str(error)) from error
+        if not folders:
+            raise _fail(f"No run or set of {site} is saved under {out}.")
+        folders = folders[: runs.MAX_BUNDLE_RESULTS]
+    else:
+        raise _fail("Name the runs and sets to bundle, or the site: --site example.com.")
+    try:
+        made = runs.bundle(folders, answers=answers)
+    except ValueError as error:
+        raise _fail(str(error)) from error
+    text = json.dumps(made.dump(), indent=2, ensure_ascii=False) + "\n"
+    if str(file) == "-":
+        typer.echo(text, nl=False)
+        return
+    if file.exists():
+        raise _fail(f"{file} already exists: name another --file, or remove it first.")
+    file.write_text(text, encoding="utf-8")
+    count = sum(len(result.runs) for result in made.results)
+    console.print(
+        f"Wrote {file}: {len(made.results)} result(s) of {made.site}, {count} runs, "
+        f"{max(1, len(text.encode()) // 1024)} KB."
+        + ("" if answers else " Prompts and answers stayed here (--answers to add them).")
+    )
 
 
 def _saved(out: Path, ident: str) -> dict[str, Any]:

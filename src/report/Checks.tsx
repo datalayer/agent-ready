@@ -134,6 +134,11 @@ function CheckRow({ report, check }: { report: Report; check: Check }) {
                   : 'required'}
             </Label>
           )}
+          {check.closedByAgentServer && isIssue(check) && (
+            <Label size="small" variant="success" sx={{ ml: 2 }}>
+              an agent server closes it
+            </Label>
+          )}
         </Box>
         <Text sx={{ color: 'fg.muted', fontSize: 1 }}>{found}</Text>
         <Text

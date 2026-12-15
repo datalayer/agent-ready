@@ -44,6 +44,7 @@ The same commands are `agent ready …` when the
 | `agent ready webmcp-audit <url>` | Opens a page in your Chrome, reads the WebMCP tools it registers and scores them out of 100. |
 | `agent ready run "<goal>" --domain <site>` | Runs a goal with a coding agent installed here (Claude Code, Codex, Gemini CLI) and grades its answer. |
 | `agent ready run set create "<goal>" … --domain <site>` | Runs every goal at every level of help with every agent, and reports by level and agent. |
+| `agent ready run bundle <id> …` | Bundles saved runs and sets of one site into one file that follows a versioned schema, to share or upload. |
 | `agent ready learn` | Prints the workflow from a first audit to a run with a real agent. |
 | `agent ready checks` | Lists every check with its layer, points and reason. |
 | `agent ready skill --install` | Installs the skill that teaches a coding agent the audit and fix loop. |
@@ -55,7 +56,7 @@ The same commands are `agent ready …` when the
 | --- | --- | --- | --- |
 | Discovery | Can an agent find you? | 20 | AI search crawlers let in, no noindex, a Wikidata entity, an SDK on npm or PyPI |
 | Accessibility | Can an agent read you? | 30 | not blocked by bot detection, content in the first HTML, llms.txt, structured data, pricing, documentation, OpenAPI |
-| Usability | Can an agent use you? | 35 | a public API, MCP server, WebMCP tools, OAuth, a command-line tool, JSON errors, real 404s |
+| Usability | Can an agent use you? | 35 | a public API, MCP server, a live MCP session (tools listed, described, typed, annotated), WebMCP tools, OAuth, a command-line tool, JSON errors, real 404s |
 | Payments | Can an agent pay you? | 15 | x402, MPP, UCP, ACP, AP2 |
 
 A check that does not apply to your site is left out. The checks about an API,
@@ -71,6 +72,69 @@ packages, and Wikidata for an entity whose official website is the site. Only
 the brand's name (`example` of `example.com`) is sent. Set
 `AGENT_READY_SITE_ONLY=1` to ask nothing outside the site; the checks that
 need those answers then do not apply.
+
+## What an agent server closes
+
+An agent server is a server put in front of a site (or mounted in it) that
+serves the site's discovery files (`robots.txt`, `llms.txt`, an RFC 9727 API
+catalog, an MCP server card), its OpenAPI description, and an MCP server made
+of its API. The open-source
+[`datalayer_agent_server`](https://pypi.org/project/datalayer_agent_server/)
+is one. Six checks pass by serving one, with no other change to the site:
+`robots-txt`, `llms-txt`, `api-catalog`, `mcp-server-card`, `openapi-spec` and
+`mcp-server`. The rest (the site's pages, its pricing, its standing elsewhere)
+only the site's owner can change.
+
+Each check and each fix of a report says so as data, `closedByAgentServer`,
+and the report gives the score the site would have with one,
+`scoreWithAgentServer`: exact, every open fix an agent server closes passing.
+It is `null` when that would not raise the score (nothing to close, or the
+site turns agents away at the door). The terminal and the markdown report mark
+those fixes and print the figure:
+
+```text
+Fix these first
+ 1. MCP server  +8.8 pts  mcp-server  an agent server closes it
+ 2. ARD (Agentic Resource Discovery)  +7.8 pts  ard
+ …
+ 5. OpenAPI description  +6.6 pts  openapi-spec  an agent server closes it
+With an agent server on the site: 53/100.
+```
+
+## Fetch only public addresses
+
+```bash
+agent ready audit https://example.com --public-only
+AGENT_READY_PUBLIC_ONLY=1 agent ready report https://example.com
+```
+
+Every response the audit reads is bounded, whatever the mode: it asks for no
+compression, decodes a gzip or deflate answer a piece at a time and refuses
+any other encoding, counts the bytes before and after decoding and stops at
+2.1 MB (a redirect's body included), and gives each request 30 seconds in all.
+
+`--public-only` (on `audit`, `report`, `fix`, `generate-files` and `journey`;
+`AGENT_READY_PUBLIC_ONLY=1` for all of them, and `public_only=True` from
+Python) is for a server that audits addresses other people type. It refuses
+local names (`localhost`, a single label, `.local`, `.internal`, …) and every
+address that is not public (loopback, private, shared, link-local, multicast,
+reserved, and the IPv6 forms that wrap another address), after resolving the
+name as an absolute name, on every redirect. The connection goes to the
+address checked, the name kept for TLS, through a pool of that name's own; no
+proxy of the environment is used. A refusal never says what the name resolved
+to:
+
+```text
+$ agent ready audit http://localhost:8817 --public-only
+http://localhost:8817: The address does not lead to a public website.
+$ echo $?
+2
+```
+
+It is off by default: the command line runs on your own machine, where
+auditing your own development server (`http://localhost:3000`) or a staging
+host on your network is what it is for. `--any-address` turns it off when the
+variable is set.
 
 ## The loop: audit, fix, audit again
 
@@ -125,6 +189,11 @@ In the page:
 - The score, the four layers and the fixes to do first, with the points each
   adds. Open a check to see what to do, the spec, the pages that were read,
   and to copy a prompt for that fix.
+- Beside the score, the score with an agent server on the site, when it
+  would be higher; each fix and check an agent server closes is marked.
+- The files agents look for, each drafted, already published or not drafted,
+  with why (what `generate-files` would write). `report.md` and
+  `report.json` list them too (`files`).
 - **Copy the prompt for your coding agent** takes the top fixes together.
 - **Audit again** re-runs the audit after you publish a fix, without
   restarting the command. It is offered when the sites were audited by this
@@ -185,12 +254,26 @@ servers found on it. Nothing is invented.
 | `server-card.json` | `.well-known/mcp/` | A draft MCP server card for each live MCP server that has none. A card for a server on another host is listed with its address, not written: `--json` carries its body. |
 
 A file the site already publishes, or one with nothing honest to put in it, is
-not drafted, and the reason is printed. Files are written under
+not drafted, and the reason is printed (`published` or `not drafted`). Files are written under
 `<out>/<domain>/` (`--out` defaults to `agent-ready-files`), at the path each is
 served from. Nothing is replaced: when a file is already there, nothing is
 written and the command exits with 2, unless you pass `--force`. `--json`
-prints one bundle, `{domain, productName, scannedAt, files, notes}`, each file
-with its `path`, `url`, `spec`, `mediaType`, `content`, `body` and `notes`.
+prints one bundle, `{domain, productName, scannedAt, files, skipped, notes}`.
+Each of `files` has its `path`, `state` (`drafted`), `url`, `spec`,
+`mediaType`, `content`, `body` and `notes`. Each of `skipped` has its `path`,
+its `state`, `published` (the site serves it already) or `not_drafted`
+(nothing honest was found to put in it), and its `reason`. A program reads the
+`state`; `notes` repeats the reasons as sentences, for people:
+
+```json
+"skipped": [
+  {"path": "/robots.txt", "state": "published",
+   "reason": "Your robots.txt already lets AI search crawlers and agents acting for a person in."},
+  {"path": "/.well-known/api-catalog", "state": "not_drafted",
+   "reason": "No OpenAPI description was found on the site to point to."}
+]
+```
+
 Exit codes: 0 written, 2 files already there, 3 the site did not answer.
 
 ## Follow an agent on your site
@@ -227,9 +310,12 @@ WebMCP tools exist only in a running page, so this opens the page in a
 headless Chrome you already have (`CHROME_PATH`, else the standard places), on
 a temporary profile that is removed after: nothing is downloaded, and no tool
 is ever called. As ax does, it opens the page twice: once as it is, to see
-whether the browser itself provides `modelContext`, then with a recorder in
-place of `navigator.modelContext` and `document.modelContext`, which records
-every `registerTool` and `provideContext`. It waits 5 seconds for a first tool,
+whether the browser itself provides `toolManager` or `modelContext`, then with
+a recorder in place of `window.toolManager`, `navigator.modelContext` and
+`document.modelContext`, which records every `registerTool` and
+`provideContext`, in the current draft's shape (the description, input schema
+and annotations under the tool's `naturalLanguageProperties`) and in the
+earlier one (the same fields on the tool itself). It waits 5 seconds for a first tool,
 then until 2 seconds pass with nothing new (12 at most), and reads the
 declarative tools too (`<form toolname tooldescription>`, their fields and
 `toolparamdescription`).
@@ -355,6 +441,42 @@ set, and `run -f` refuses it naming `run set create -f`, and the reverse.
 per problem and exits with 2, or says the file is valid with its run count;
 an agent that is not installed here is a note, not a problem.
 
+### Results and bundles
+
+```bash
+agent ready run schema --result                # the schema of a saved result.json
+agent ready run schema --bundle                # the schema of a bundle
+agent ready run bundle <id> <id>               # writes agent-ready-results.json
+agent ready run bundle --site example.com -f - # every saved run and set of the site, printed
+agent ready run bundle <id> --answers          # with the prompts and the agents' answers
+```
+
+`agent-ready-runs/<id>/result.json` follows the `RunResult` schema, version 1,
+checked before it is written: the `id`, `kind` (`run` or `set`), `createdAt`,
+`site`, `brand`, `goals`, `agents`, `levels` (`run` for a single run),
+`repeat`, `notes`, and the `runs`, each with its `n`, `goal`, `level`,
+`repeat`, `agent`, `exitCode`, `seconds`, `error`, `visited`, `citedUrls`,
+`checks` (each `name`, `instructions`, `pass`, `why`, `judge`) and `verdict`.
+Every field is bounded, so a result read from elsewhere can be checked with the
+same model.
+
+`run bundle` puts up to 20 saved runs and sets of one site in one file meant to
+be shared or uploaded, `ResultsBundle`: `{format: "agent-ready-results",
+version: 1, createdAt, generator, site, results}`. Without `--answers`, the
+prompts and the agents' answers stay on your machine: the bundle carries the
+goals, the verdicts and the signals. It never writes over a file (exit 2), and
+refuses runs of more than one site, and a result saved by an older version.
+
+```text
+$ agent ready run bundle 20261215-061006-f64e
+Wrote agent-ready-results.json: 1 result(s) of localhost, 2 runs, 1 KB. Prompts and answers stayed
+here (--answers to add them).
+```
+
+From Python, `agent_ready.run.RunResult` and `agent_ready.run.ResultsBundle`
+validate them (`model_validate`) and give their JSON Schema
+(`model_json_schema(by_alias=True)`, or `agent_ready.run.schema("bundle")`).
+
 ## Learn the loop
 
 ```bash
@@ -472,6 +594,10 @@ from agent_ready import run_audit
 audit = asyncio.run(run_audit("https://example.com"))
 report = audit.primary
 print(report.score, report.grade, [fix.name for fix in report.top_fixes])
+print(report.score_with_agent_server, [f.id for f in report.top_fixes if f.closed_by_agent_server])
+
+# On a server auditing addresses others type: public addresses only.
+audit = asyncio.run(run_audit("https://example.com", public_only=True))
 ```
 
 ## Development

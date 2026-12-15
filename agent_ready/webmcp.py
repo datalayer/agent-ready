@@ -4,18 +4,21 @@
 
 """WebMCP: the tools a page registers for agents, read in a real browser and scored.
 
-A page declares WebMCP tools two ways: in its JavaScript, by calling
+A page declares WebMCP tools two ways: in its JavaScript or in its markup, with
+a `<form toolname=… tooldescription=…>`. In JavaScript the API has two shapes,
+and both are read: the draft's `window.toolManager.registerTool(tool, {signal})`,
+the fields a model reads (`description`, `inputSchema`, `annotations`) under the
+tool's `naturalLanguageProperties`; and the earlier
 `navigator.modelContext.registerTool(…)` or `provideContext({tools})` (also on
-`document.modelContext`), or in its markup, with a `<form toolname=…
-tooldescription=…>`. The JavaScript tools exist only once the page runs, so
+`document.modelContext`), the same fields on the tool itself. The JavaScript tools exist only once the page runs, so
 `webmcp-audit` opens the page in a headless Chrome the user already has, over
 the Chrome DevTools Protocol, the way ax does:
 
 - a first pass with nothing installed asks whether the browser itself provides
-  `modelContext` (a Chrome started with the WebMCP testing flag does, and then
+  `toolManager` or `modelContext` (a Chrome started with the WebMCP testing flag does, and then
   reads every page differently from a plain one);
 - a second pass installs a recorder before any page script runs, so a page that
-  only registers when `modelContext` exists does, then waits until the page
+  only registers when `toolManager` or `modelContext` exists does, then waits until the page
   stops registering (5 seconds for a first tool, then 2 quiet seconds, 12 at
   most) and reads the tools and the declarative forms.
 
@@ -91,7 +94,7 @@ class Tool:
     input_schema: Any = None
     #: "imperative" (registered in JavaScript) or "declarative" (a form).
     via: str = "imperative"
-    #: "navigator", "document", "provideContext" or "form".
+    #: "toolManager", "navigator", "document", "provideContext" or "form".
     entry_point: str = "navigator"
     #: Inputs a form has with no name: an agent cannot fill them.
     unnamed_inputs: int = 0
@@ -235,8 +238,9 @@ def declarative_schema(fields: list[dict[str, Any]]) -> tuple[dict[str, Any], in
 
 CAPTURE_GLOBAL = "__agentReadyWebmcp"
 
-#: Installed before any page script: `modelContext` on navigator and document,
-#: recording every tool registered. It never calls a tool, and never throws.
+#: Installed before any page script: `toolManager` on window and `modelContext` on navigator
+#: and document, recording every tool registered, in the draft's shape (the model's fields under
+#: `naturalLanguageProperties`) or the earlier flat one. It never calls a tool, and never throws.
 SHIM = """(function () {
   "use strict";
   try {
@@ -260,12 +264,19 @@ SHIM = """(function () {
         errors.push("a tool was registered with no name");
         throw new TypeError("WebMCP registration rejected: tool name must be a non-empty string");
       }
-      var description = read(tool, "description");
+      var said = read(tool, "naturalLanguageProperties");
+      var nested = said !== null && typeof said === "object";
+      function field(key) {
+        var value = nested ? read(said, key) : undefined;
+        return value === undefined || value === null ? read(tool, key) : value;
+      }
+      var description = field("description");
       tools.push({
         name: name.slice(0, 512),
         description: typeof description === "string" ? description.slice(0, 4096) : "",
-        inputSchema: copy(read(tool, "inputSchema")),
-        annotations: copy(read(tool, "annotations")),
+        inputSchema: copy(field("inputSchema")),
+        annotations: copy(field("annotations")),
+        shape: nested ? "naturalLanguageProperties" : "flat",
         source: source,
         entryPoint: entryPoint,
         live: true
@@ -278,14 +289,40 @@ SHIM = """(function () {
             (source === null || tools[i].source === source)) tools[i].live = false;
       }
     }
+    function register(tool, options, entryPoint) {
+      var signal = read(options, "signal");
+      if (signal && read(signal, "aborted")) return Promise.reject(read(signal, "reason"));
+      var entry;
+      try { entry = record(tool, "registerTool", entryPoint); } catch (e) {
+        if (entryPoint === "toolManager") return Promise.reject(e);
+        throw e;
+      }
+      if (signal && typeof signal.addEventListener === "function") {
+        try { signal.addEventListener("abort", function () { entry.live = false; }); } catch (e) {}
+      }
+      var done = Promise.resolve(undefined);
+      done.unregister = function () { entry.live = false; };
+      return done;
+    }
+    function refuse() {
+      return Promise.reject(new Error("The audit reads a page's tools and never calls one."));
+    }
+    function manager() {
+      return {
+        registerTool: function (tool, options) { return register(tool, options, "toolManager"); },
+        waitForToolsUntil: function () {},
+        ontoolactivated: null,
+        ontoolcancel: null,
+        addEventListener: function () {},
+        removeEventListener: function () {},
+        dispatchEvent: function () { return true; }
+      };
+    }
     function delegate(entryPoint) {
       return {
-        registerTool: function (tool) {
-          var entry = record(tool, "registerTool", entryPoint);
-          var done = Promise.resolve(undefined);
-          done.unregister = function () { entry.live = false; };
-          return done;
-        },
+        registerTool: function (tool, options) { return register(tool, options, entryPoint); },
+        executeTool: refuse,
+        ontoolchange: null,
         unregisterTool: function (name) { retire(name, null); },
         provideContext: function (context) {
           provideCalls++;
@@ -309,17 +346,17 @@ SHIM = """(function () {
         dispatchEvent: function () { return true; }
       };
     }
-    function install(target, label) {
-      var api = delegate(label);
+    function install(target, property, api, label) {
       try {
-        define(target, "modelContext", {
+        define(target, property, {
           configurable: true, enumerable: true,
           get: function () { return api; }, set: function () {}
         });
-      } catch (e) { errors.push("could not install modelContext on " + label); }
+      } catch (e) { errors.push("could not install " + property + " on " + label); }
     }
-    install(W.navigator, "navigator");
-    install(W.document, "document");
+    install(W, "toolManager", manager(), "window");
+    install(W.navigator, "modelContext", delegate("navigator"), "navigator");
+    install(W.document, "modelContext", delegate("document"), "document");
     define(W, "__GLOBAL__", {
       value: {
         snapshot: function () {
@@ -334,7 +371,7 @@ SHIM = """(function () {
   } catch (e) { /* never break the page */ }
 })();""".replace("__GLOBAL__", CAPTURE_GLOBAL)
 
-NATIVE_PROBE = "Boolean(document.modelContext || navigator.modelContext)"
+NATIVE_PROBE = "Boolean(window.toolManager || document.modelContext || navigator.modelContext)"
 SNAPSHOT = f"(function () {{ try {{ return window.{CAPTURE_GLOBAL}.snapshot(); }} catch (e) {{ return null; }} }})()"
 FINGERPRINT = f"(function () {{ try {{ return window.{CAPTURE_GLOBAL}.count(); }} catch (e) {{ return 'none'; }} }})()"
 
@@ -596,7 +633,7 @@ class Capture:
     url: str
     final_url: str = ""
     tools: list[Tool] = field(default_factory=list)
-    #: The browser itself provides `modelContext` (the WebMCP testing flag).
+    #: The browser itself provides `toolManager` or `modelContext` (the WebMCP testing flag).
     native_api: bool = False
     provide_context_calls: int = 0
     errors: list[str] = field(default_factory=list)

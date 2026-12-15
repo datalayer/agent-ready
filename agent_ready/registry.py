@@ -97,6 +97,20 @@ class CheckSpec:
     bonus: bool = False
     spec: str = ""
     audience: Audience = "everyone"
+    #: Serving an agent server on the site closes it (`AGENT_SERVER`), with no other change.
+    agent_server: bool = False
+
+
+#: What "an agent server" is, for every check declared with `agent_server=True`: a server put in
+#: front of a site (or mounted in it) that serves the site's discovery files (robots.txt,
+#: llms.txt, the API catalog of RFC 9727, an MCP server card), its OpenAPI description, and an
+#: MCP server made of its API, every call going through a policy first. A check is declared so
+#: only when such a server makes it pass by itself; what only the site's owner can change (its
+#: pages, its pricing, its standing elsewhere) is never declared so.
+AGENT_SERVER = (
+    "A server in front of the site that serves its discovery files (robots.txt, llms.txt, an API "
+    "catalog, an MCP server card), its OpenAPI description and an MCP server made of its API."
+)
 
 
 CATALOGUE: dict[str, CheckSpec] = {}
@@ -114,6 +128,7 @@ def check(
     bonus: bool = False,
     spec: str = "",
     audience: Audience = "everyone",
+    agent_server: bool = False,
 ) -> Callable[[CheckFunction], CheckFunction]:
     """Declare a check and add it to the catalogue."""
 
@@ -132,6 +147,7 @@ def check(
             bonus=bonus or tier == "emerging",
             spec=spec,
             audience=audience,
+            agent_server=agent_server,
         )
         return function
 

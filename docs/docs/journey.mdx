@@ -1,0 +1,44 @@
+---
+sidebar_position: 6
+title: Follow an agent, audit WebMCP tools
+slug: /journey
+---
+
+# Follow an agent, audit WebMCP tools
+
+## Follow an agent on your site
+
+```bash
+agent ready journey https://example.com
+agent ready journey https://example.com --agent ChatGPT-User --intent pricing --json
+```
+
+This replays the route an agent takes with a buyer's question: robots.txt, the
+homepage, llms.txt, the catalog, then the page with the answer. Each step says
+whether the agent was let in, how much it could read and how long it waited.
+No model is involved. Intents: `pricing`, `docs`, `contact`, `about`,
+`signup`; without `--intent`, the first the homepage links to, and the output
+says which. The verdict is `satisfied`, `partial`, `unsatisfied` or
+`not_gradable`, marked `blocked` when the site answered 401, 403 or 429. The
+exit code is 0 whatever the verdict, 2 for a wrong command (an address refused
+by `--public-only` included, see [How the audit fetches](./fetching.mdx)).
+
+## Audit a page's WebMCP tools
+
+```bash
+pip install 'datalayer_agent_ready[webmcp]'
+agent ready webmcp-audit http://localhost:3000 --min-score 70
+```
+
+This opens the page in a headless Chrome you already have (`CHROME_PATH`, else
+the standard places; nothing is downloaded), records the tools it registers
+with `window.toolManager.registerTool` (the current draft: a tool's description,
+input schema and annotations under its `naturalLanguageProperties`) or with
+`navigator.modelContext.registerTool` or `provideContext` (the earlier shape,
+also on `document.modelContext`), and reads its `<form toolname>` tools. Each tool is scored out of 100 on its name, its
+description, its input schema, typed and described inputs, and a name no other
+tool has; the page's score is their mean, 0 with no tool. `--chrome-endpoint`
+uses a Chrome you started with `--remote-debugging-port`. Set
+`AGENT_READY_WEBMCP_NO_SANDBOX=1` only in a container where Chrome's sandbox
+cannot start. Exit codes: 0 done, 1 under `--min-score`, 2 a wrong command, no
+Chrome or a page that does not load, 3 a failed capture.

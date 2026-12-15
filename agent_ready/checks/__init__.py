@@ -2,8 +2,11 @@
 #
 # BSD 3-Clause License
 
-"""The checks, one module per layer. Importing this package declares them all."""
+"""The checks, one module per layer, and one for a live MCP session (usability).
 
-from agent_ready.checks import accessibility, discovery, payments, usability
+Importing this package declares them all.
+"""
 
-__all__ = ["accessibility", "discovery", "payments", "usability"]
+from agent_ready.checks import accessibility, discovery, mcp, payments, usability
+
+__all__ = ["accessibility", "discovery", "mcp", "payments", "usability"]

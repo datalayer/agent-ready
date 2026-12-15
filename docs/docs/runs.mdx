@@ -1,0 +1,135 @@
+---
+sidebar_position: 7
+title: Run a real agent on a goal
+slug: /runs
+---
+
+# Run a real agent on a goal
+
+```bash
+agent ready run agents
+agent ready run "Find how much the team plan costs" --domain example.com --agent claude-code
+agent ready run set create "Find the pricing" "Find how to create an API key" --domain example.com \
+  --agents claude-code,codex --levels need,brand,exact --exact https://example.com/pricing --repeat 2
+```
+
+The agents are the coding-agent command lines installed on your machine:
+Claude Code (`claude -p`), Codex (`codex exec`) and Gemini CLI (`gemini -p`).
+Each run starts one without a shell, the prompt as one argument, in a new
+temporary folder, with a timeout (`--timeout`, 300 s), one run after the other.
+A run is `not_gradable` when the agent does not answer; otherwise it is
+`satisfied` when the answer cites the site and no check fails, `unsatisfied`
+when checks were graded and none passed, `partial` otherwise. A check
+(`--check`) is judged by another installed agent, asked for a JSON verdict.
+
+## Sets
+
+A set runs every goal at every level of help (`need`, `brand`, `docs`,
+`exact`) with every agent, `--repeat` times, at most 200 runs. It shows a
+preview and asks before launching (`--yes` when no one is at a terminal). The
+report is one table per goal, levels by agents, each cell `N of M` satisfied,
+with the runs to look at again. A small number of runs is an early signal.
+Everything is saved under `agent-ready-runs/<id>/`; `run view`, `run set view`
+and `run set list` read it back. `run init`, `run validate -f` and `run schema`
+work with request files (YAML or JSON).
+
+```text
+$ agent ready run set list
+┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━┳━━━━━━━━━━━┓
+┃ Set                  ┃ Site      ┃ Goals ┃ Agents       ┃ Runs ┃ Satisfied ┃
+┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━╇━━━━━━━━━━━┩
+│ 20261215-061006-f64e │ localhost │ 1     │ local-script │ 2    │ 1         │
+└──────────────────────┴───────────┴───────┴──────────────┴──────┴───────────┘
+```
+
+(This set was run on a small test site with a stand-in agent, a local script,
+so that the example shows the files without a model call.)
+
+## A result is a document
+
+Each run and each set is saved as `agent-ready-runs/<id>/result.json`, which
+follows the `RunResult` schema, version 1. It is checked before it is written:
+a result that does not follow it is never saved. The prompts and the answers
+are beside it, in `runs/<n>/prompt.txt` and `answer.txt`.
+
+| Field | What it holds |
+| --- | --- |
+| `version` | `1`. |
+| `id` | The folder's name, `YYYYMMDD-HHMMSS-xxxx`. |
+| `kind` | `run` or `set`. |
+| `createdAt` | When it ran, ISO 8601. |
+| `site`, `brand` | The site, as a domain, and the brand the levels name. |
+| `goals`, `agents`, `levels`, `repeat` | What was run: `levels` is `["run"]` for a single run. |
+| `notes` | What was skipped, and why. |
+| `runs` | Each run: `n`, `goal` (from 1), `level`, `repeat`, `agent`, `exitCode`, `seconds`, `error`, `visited`, `citedUrls`, `checks` (each `name`, `instructions`, `pass`, `why`, `judge`) and `verdict`. |
+
+Every field is bounded (lengths and counts), so a result read from elsewhere
+can be checked with the same model.
+
+```bash
+agent ready run schema --result   # the JSON Schema of result.json
+agent ready run schema --bundle   # the JSON Schema of a bundle
+```
+
+## Bundle results to share or upload
+
+```bash
+agent ready run bundle <id> <id>                # writes agent-ready-results.json
+agent ready run bundle --site example.com       # every saved run and set of the site, newest 20
+agent ready run bundle <id> -f -                # printed, nothing written
+agent ready run bundle <id> --answers           # with the prompts and the agents' answers
+```
+
+`run bundle` puts up to 20 saved runs and sets of one site into one file, the
+`ResultsBundle` schema: `format` (`agent-ready-results`), `version` (`1`),
+`createdAt`, `generator`, `site` and `results`, each a `RunResult`. Without
+`--answers`, the prompts and the agents' answers stay on your machine: the
+bundle carries the goals, the verdicts and the signals. It never writes over a
+file (exit 2), and refuses runs of more than one site, and a result saved by a
+version before 0.0.7 (run it again).
+
+```text
+$ agent ready run bundle 20261215-061006-f64e
+Wrote agent-ready-results.json: 1 result(s) of localhost, 2 runs, 1 KB. Prompts and answers stayed
+here (--answers to add them).
+```
+
+```json
+{
+  "format": "agent-ready-results",
+  "version": 1,
+  "createdAt": "2026-12-15T05:10:07+00:00",
+  "generator": "agent-ready 0.0.7",
+  "site": "localhost",
+  "results": [
+    {
+      "version": 1,
+      "id": "20261215-061006-f64e",
+      "kind": "set",
+      "site": "localhost",
+      "goals": ["Find how much the team plan costs per month"],
+      "levels": ["need", "exact"],
+      "repeat": 1,
+      "runs": [
+        {"n": 1, "goal": 1, "level": "need", "repeat": 1, "visited": false, "citedUrls": [], "verdict": "partial", "…": "…"},
+        {"n": 2, "goal": 1, "level": "exact", "repeat": 1, "visited": true,
+         "citedUrls": ["http://localhost:8817/pricing.html"], "verdict": "satisfied", "…": "…"}
+      ],
+      "…": "…"
+    }
+  ]
+}
+```
+
+(Trimmed. The `generator` names the version that wrote the bundle.)
+
+A service that takes bundles validates them with the same model, and treats
+every string in them as text from elsewhere:
+
+```python
+from agent_ready.run import ResultsBundle
+
+bundle = ResultsBundle.model_validate(data)   # pydantic.ValidationError when it does not follow
+```
+
+`agent ready learn` prints the whole loop, from a first audit to a run.

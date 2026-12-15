@@ -419,3 +419,179 @@ def test_a_cell_shows_a_rate_from_five_graded_runs():
     assert cell.text() == "60% (3 of 5)"
     assert runs.Cell(satisfied=1, graded=4).text() == "1 of 4"
     assert runs.Cell().text() == "no grade"
+
+
+# Results: the saved schema and a bundle of them.
+
+
+def _a_set(here, *extra: str) -> str:
+    result = runner.invoke(
+        app,
+        [
+            "run",
+            "set",
+            "create",
+            "Find the team plan's price",
+            "--domain",
+            "example.com",
+            "--agents",
+            "fake",
+            "--levels",
+            "need,brand",
+            "--yes",
+            *extra,
+        ],
+        env=ENV,
+    )
+    assert result.exit_code == 0, result.output
+    return sorted(path.name for path in (here / "agent-ready-runs").iterdir())[-1]
+
+
+def test_a_saved_result_follows_the_versioned_schema(agents, here):
+    ident = _a_set(here)
+    data = json.loads((here / "agent-ready-runs" / ident / "result.json").read_text())
+    assert data["version"] == runs.RESULT_VERSION == 1
+    result = runs.RunResult.model_validate(data)
+    assert result.kind == "set" and result.levels == ["need", "brand"]
+    assert result.dump() == data
+    single = runner.invoke(
+        app, ["run", "Find the price", "--domain", "example.com", "--json"], env=ENV
+    )
+    one = runs.RunResult.model_validate(
+        {
+            **json.loads(single.stdout),
+            "runs": [
+                {k: v for k, v in record.items() if k not in ("prompt", "answer")}
+                for record in json.loads(single.stdout)["runs"]
+            ],
+        }
+    )
+    assert one.kind == "run" and one.goals == ["Find the price"] and one.levels == ["run"]
+
+
+def test_a_result_that_does_not_follow_the_schema_is_never_written(agents, here):
+    request = runs.RunRequest(goal="Find it", site="example.com")
+    bad = {"id": runs.new_id(), "kind": "run", "createdAt": runs.now(), "site": "example.com"}
+    with pytest.raises(ValueError):
+        runs.save(here / "nowhere", {**bad, "runs": []}, request)
+    assert not (here / "nowhere").exists()
+
+
+def test_runs_are_bundled_into_one_file_without_answers_unless_asked(agents, here):
+    ident = _a_set(here)
+    result = runner.invoke(app, ["run", "bundle", ident], env=ENV)
+    assert result.exit_code == 0, result.output
+    assert "Prompts and answers stayed here" in plain(result.output)
+    data = json.loads((here / "agent-ready-results.json").read_text())
+    bundle = runs.ResultsBundle.model_validate(data)
+    assert data["format"] == "agent-ready-results" and data["version"] == 1
+    assert bundle.site == "example.com" and [r.id for r in bundle.results] == [ident]
+    assert all(r.prompt is None and r.answer is None for r in bundle.results[0].runs)
+    # Never over a file that exists.
+    assert runner.invoke(app, ["run", "bundle", ident], env=ENV).exit_code == 2
+    shown = runner.invoke(app, ["run", "bundle", "--site", "example.com", "-f", "-", "--answers"])
+    assert shown.exit_code == 0, shown.output
+    record = json.loads(shown.stdout)["results"][0]["runs"][0]
+    assert record["prompt"].startswith("Find the team plan's price") and record["answer"]
+
+
+def test_a_bundle_is_about_one_site(agents, here):
+    first = _a_set(here)
+    before = {path.name for path in (here / "agent-ready-runs").iterdir()}
+    other = runner.invoke(
+        app,
+        ["run", "set", "create", "Find it", "--domain", "example.org", "--agents", "fake", "-y"],
+        env=ENV,
+    )
+    assert other.exit_code == 0, other.output
+    [second] = {path.name for path in (here / "agent-ready-runs").iterdir()} - before
+    result = runner.invoke(app, ["run", "bundle", first, second, "-f", "-"], env=ENV)
+    assert result.exit_code == 2 and "one site" in plain(result.output)
+    assert runner.invoke(app, ["run", "bundle"], env=ENV).exit_code == 2
+    twice = runner.invoke(app, ["run", "bundle", first, first, "-f", "-"], env=ENV)
+    assert twice.exit_code == 2 and "named twice" in plain(twice.output)
+
+
+def test_the_result_and_bundle_schemas_print(agents):
+    result = json.loads(runner.invoke(app, ["run", "schema", "--result"], env=ENV).stdout)
+    assert {"version", "id", "kind", "site", "goals", "agents", "levels", "runs"} <= set(
+        result["properties"]
+    )
+    bundle = json.loads(runner.invoke(app, ["run", "schema", "--bundle"], env=ENV).stdout)
+    assert {"format", "version", "site", "results"} <= set(bundle["properties"])
+    assert runner.invoke(app, ["run", "schema", "--set", "--bundle"], env=ENV).exit_code == 2
+
+
+def _record(**changes):
+    record = {
+        "n": 1,
+        "goal": 1,
+        "level": "need",
+        "repeat": 1,
+        "agent": "claude-code",
+        "exitCode": 0,
+        "seconds": 3.2,
+        "error": "",
+        "visited": True,
+        "citedUrls": ["https://example.com/pricing"],
+        "checks": [],
+        "verdict": "satisfied",
+    }
+    return {**record, **changes}
+
+
+def _bundle(**changes):
+    result = {
+        "version": 1,
+        "id": "20261215-101500-ab12",
+        "kind": "set",
+        "createdAt": "2026-12-15T10:15:00+00:00",
+        "site": "example.com",
+        "goals": ["Find the price"],
+        "agents": ["claude-code"],
+        "levels": ["need"],
+        "repeat": 1,
+        "runs": [_record()],
+    }
+    bundle = {
+        "format": "agent-ready-results",
+        "version": 1,
+        "createdAt": "2026-12-15T10:20:00+00:00",
+        "generator": "agent-ready 0.0.7",
+        "site": "example.com",
+        "results": [result],
+    }
+    for key, value in changes.items():
+        if key in bundle:
+            bundle[key] = value
+        else:
+            result[key] = value
+    return bundle
+
+
+def test_a_hostile_bundle_is_refused_by_the_schema():
+    from pydantic import ValidationError
+
+    assert runs.ResultsBundle.model_validate(_bundle()).site == "example.com"
+    hostile = [
+        _bundle(format="something-else"),
+        _bundle(version=2),
+        _bundle(extra="field"),
+        _bundle(results=[]),
+        _bundle(runs=[_record(answer="x" * (runs.MAX_ANSWER + 1))]),
+        _bundle(runs=[_record(goal=2)]),
+        _bundle(runs=[_record(agent="<script>alert(1)</script>")]),
+        _bundle(runs=[_record(verdict="great")]),
+        _bundle(runs=[_record(citedUrls=["https://example.com/" + "a" * 3000])]),
+        _bundle(runs=[_record(), _record()]),
+        _bundle(site="example.org"),
+        _bundle(id="../../etc/passwd"),
+        _bundle(goals=["x" * 2001]),
+        _bundle(createdAt="yesterday"),
+    ]
+    for data in hostile:
+        with pytest.raises(ValidationError):
+            runs.ResultsBundle.model_validate(data)
+    # Markup in a goal is text: the schema keeps it as it is, whoever shows it escapes it.
+    kept = runs.ResultsBundle.model_validate(_bundle(goals=["<script>alert(1)</script>"]))
+    assert kept.results[0].goals == ["<script>alert(1)</script>"]

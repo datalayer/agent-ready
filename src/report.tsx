@@ -39,6 +39,7 @@ import {
 import { AppearanceControls } from '@datalayer/primer-addons/lib/components/appearance';
 import { Checks } from './report/Checks';
 import { Comparison } from './report/Comparison';
+import { Files } from './report/Files';
 import { Layers } from './report/Layers';
 import { Readings } from './report/Readings';
 import { ScoreRing } from './report/ScoreRing';
@@ -102,6 +103,35 @@ function Hero({
           scoreMax={report.scoreMax}
           grade={report.grade}
         />
+        {report.scoreWithAgentServer !== null && (
+          <Box data-testid="score-with-agent-server">
+            <Text
+              sx={{
+                display: 'block',
+                fontSize: 0,
+                color: 'fg.muted',
+                textTransform: 'uppercase',
+                letterSpacing: '0.08em',
+              }}
+            >
+              With an agent server
+            </Text>
+            <Text
+              sx={{
+                fontSize: 6,
+                fontWeight: 700,
+                lineHeight: 1.1,
+                color: 'success.fg',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {report.scoreWithAgentServer}
+            </Text>
+            <Text sx={{ fontSize: 1, color: 'fg.muted' }}>
+              {` / ${report.scoreMax}`}
+            </Text>
+          </Box>
+        )}
         <Box flex="1 1 320px" minWidth={0}>
           <Text
             sx={{
@@ -367,6 +397,7 @@ function ReportApp({ initial }: { initial: Page }) {
               )}
               <Hero report={report} onPickLayer={showLayer} />
               <TopFixes report={report} />
+              {shown === 0 && <Files files={audit.files} url={audit.url} />}
               <Checks report={report} />
               {report.reportUrl && (
                 <Text sx={{ color: 'fg.muted', fontSize: 1 }}>

@@ -19,6 +19,8 @@ The rules, all of them:
 - A site that turns agents away at the door is capped at `DOOR_CAP`: nothing
   behind a closed door is of use to an agent.
 - A fix's gain is exact: the score with that one check passing, minus the score.
+- The score with an agent server is exact too: the score with every open fix an agent
+  server closes passing (`registry.AGENT_SERVER`).
 """
 
 from __future__ import annotations
@@ -140,6 +142,7 @@ def score_checks(checks: list[CheckResult]) -> tuple[int, list[LayerResult], lis
             est_score_gain=check.est_score_gain,
             bonus=check.bonus,
             recommendation=check.recommendation,
+            closed_by_agent_server=check.closed_by_agent_server,
         )
         for check in issues[:MAX_TOP_FIXES]
     ]
@@ -152,6 +155,31 @@ def score_checks(checks: list[CheckResult]) -> tuple[int, list[LayerResult], lis
             f"({', '.join(closed)}). Fix that first: the rest then counts in full."
         )
     return round(total), layers, fixes, notes
+
+
+def score_with_agent_server(checks: list[CheckResult]) -> int | None:
+    """The score once an agent server serves the site, or None when it would not raise it.
+
+    Exact, as a fix's gain is: every failing or warning check an agent server closes
+    (`CheckResult.closed_by_agent_server`) passing, the others as they are. A check that does
+    not apply, or could not run, stays out.
+    """
+    closed = [check for check in checks if check.is_issue and check.closed_by_agent_server]
+    if not closed:
+        return None
+    by_layer: dict[LayerId, list[CheckResult]] = {layer: [] for layer in LAYER_IDS}
+    for check in checks:
+        by_layer[check.layer].append(check)
+    before = [(check.status, check.score) for check in closed]
+    for check in closed:
+        check.status, check.score = "pass", check.max_score
+    try:
+        served = round(_total(by_layer))
+    finally:
+        for check, (status, score) in zip(closed, before, strict=True):
+            check.status, check.score = status, score
+    # Behind a closed door (the cap), nothing a server adds counts: no second figure.
+    return served if served > round(_total(by_layer)) else None
 
 
 def summarize(score: int, layers: list[LayerResult], fixes: list[Fix]) -> str:

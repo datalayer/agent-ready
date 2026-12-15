@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from agent_ready.generate import draft_files, write_drafts
+from agent_ready.generate import Left, draft_files, write_drafts
 from agent_ready.journey import run_journey
 
 
@@ -51,8 +51,10 @@ async def test_drafts_come_from_what_the_site_publishes(make_site, good_site):
     linkset = json.loads(by_path["/.well-known/api-catalog"].body)["linkset"][0]
     assert linkset["service-desc"][0]["href"] == "https://example.com/openapi.json"
     # The site's robots.txt lets everyone in and names its sitemap: nothing to add.
-    assert drafts.not_drafted["/robots.txt"].startswith("Your robots.txt already lets")
-    assert drafts.not_drafted["/.well-known/mcp/server-card.json"].startswith("No MCP server")
+    assert drafts.not_drafted["/robots.txt"].reason.startswith("Your robots.txt already lets")
+    assert drafts.not_drafted["/robots.txt"].state == "published"
+    card = drafts.not_drafted["/.well-known/mcp/server-card.json"]
+    assert card.state == "not_drafted" and card.reason.startswith("No MCP server")
 
 
 async def test_a_file_the_site_publishes_is_not_drafted(make_site, good_site):
@@ -67,8 +69,8 @@ async def test_a_file_the_site_publishes_is_not_drafted(make_site, good_site):
     await site.close()
     paths = [draft.path for draft in drafts.files]
     assert "/llms.txt" not in paths and "/.well-known/api-catalog" not in paths
-    assert drafts.not_drafted["/llms.txt"] == "You already publish one."
-    assert drafts.not_drafted["/.well-known/api-catalog"] == "You already publish one."
+    assert drafts.not_drafted["/llms.txt"] == Left("published", "You already publish one.")
+    assert drafts.not_drafted["/.well-known/api-catalog"].state == "published"
 
 
 async def test_robots_is_edited_not_replaced(make_site, good_site):
@@ -143,6 +145,13 @@ async def test_a_server_card_is_drafted_for_each_mcp_server_without_one(make_sit
     )
     assert text is None or text["content"] == {}
     assert all(":" in note for note in bundle["notes"])
+    # Each file carries its state as data: a program never reads the sentences.
+    assert {item["state"] for item in bundle["files"]} == {"drafted"}
+    skipped = {item["path"]: item for item in bundle["skipped"]}
+    assert set(skipped) == set(drafts.not_drafted)
+    for path, item in skipped.items():
+        assert item["state"] in ("published", "not_drafted") and item["reason"]
+        assert f"{path}: {item['reason']}" in bundle["notes"]
 
 
 async def test_a_site_with_a_server_card_gets_none(make_site, good_site):
@@ -156,14 +165,14 @@ async def test_a_site_with_a_server_card_gets_none(make_site, good_site):
     drafts = await draft_files(site)
     await site.close()
     assert not [draft for draft in drafts.files if draft.path.endswith("server-card.json")]
-    assert drafts.not_drafted["/.well-known/mcp/server-card.json"] == "You already publish one."
+    assert drafts.not_drafted["/.well-known/mcp/server-card.json"].state == "published"
 
 
 async def test_no_api_catalog_without_an_api(make_site, good_site):
     site = make_site(good_site)
     drafts = await draft_files(site)
     await site.close()
-    assert "/.well-known/api-catalog" in drafts.not_drafted
+    assert drafts.not_drafted["/.well-known/api-catalog"].state == "not_drafted"
     assert "/.well-known/api-catalog" not in [draft.path for draft in drafts.files]
 
 
@@ -265,3 +274,22 @@ async def test_an_unknown_agent_or_intent_is_refused(make_site, good_site):
     with pytest.raises(ValueError, match="No intent is named"):
         await run_journey(site, intent="nothing")
     await site.close()
+
+
+async def test_each_left_out_file_says_whether_the_site_publishes_it(make_site, good_site):
+    site = make_site(
+        {
+            **good_site,
+            "/openapi.json": {"openapi": "3.1.0", "paths": {}},
+            "/.well-known/api-catalog": {"linkset": [{"anchor": "https://example.com/"}]},
+        }
+    )
+    drafts = await draft_files(site)
+    await site.close()
+    states = {item["path"]: item["state"] for item in drafts.bundle()["skipped"]}
+    assert states == {
+        "/llms.txt": "published",
+        "/robots.txt": "published",
+        "/.well-known/api-catalog": "published",
+        "/.well-known/mcp/server-card.json": "not_drafted",
+    }

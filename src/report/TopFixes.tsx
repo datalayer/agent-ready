@@ -37,6 +37,15 @@ export function TopFixes({ report }: { report: Report }) {
               ? `. Together: about +${Math.round(total)} points.`
               : '.'}
           </Text>
+          {report.topFixes.some(fix => fix.closedByAgentServer) && (
+            <Text
+              as="p"
+              sx={{ color: 'fg.muted', fontSize: 1, m: 0, mt: 1 }}
+            >
+              An agent server on the site closes the marked ones: it serves
+              those files and endpoints for you.
+            </Text>
+          )}
         </Box>
         {report.fixPrompt && (
           <CopyButton text={report.fixPrompt} variant="primary">
@@ -76,6 +85,11 @@ export function TopFixes({ report }: { report: Report }) {
                 <Label variant="secondary" sx={{ ml: 1 }}>
                   {fix.layer}
                 </Label>
+                {fix.closedByAgentServer && (
+                  <Label variant="success" sx={{ ml: 1 }}>
+                    an agent server closes it
+                  </Label>
+                )}
               </Text>
               <Text sx={{ color: 'fg.muted', fontSize: 1 }}>
                 {fix.recommendation}

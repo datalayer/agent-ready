@@ -255,6 +255,7 @@ def _operations(document: dict[str, Any]) -> list[dict[str, Any]]:
     fix="Publish your OpenAPI document at /openapi.json and link it from the homepage with "
     '<link rel="service-desc" href="/openapi.json">.',
     spec="https://spec.openapis.org/oas/latest.html",
+    agent_server=True,
 )
 async def openapi_spec(site: Site) -> Outcome:
     surface = await _api_surface(site)
@@ -350,6 +351,7 @@ def _mcp_live(page: Page) -> bool:
     fix="Serve an MCP server over streamable HTTP at /mcp and describe it in "
     "/.well-known/mcp/server-card.json with its name, version, URL and tools.",
     spec="https://modelcontextprotocol.io",
+    agent_server=True,
 )
 async def mcp_server(site: Site) -> Outcome:
     surface = await _api_surface(site)
@@ -1070,6 +1072,31 @@ async def public_api(site: Site) -> Outcome:
     return failed(
         f"No API answers JSON at {', '.join(API_PATHS)} or api.{site.domain}.",
         evidence=addresses[:3],
+    )
+
+
+@check(
+    id="nlweb-ask",
+    layer="usability",
+    name="NLWeb ask endpoint",
+    points=1,
+    tier="emerging",
+    why="An NLWeb /ask endpoint lets an agent put a question to the site and get its own pages "
+    "back as structured results.",
+    fix="Serve NLWeb's ask method at /ask: a GET with ?query= answers JSON holding the matching "
+    "pages of the site, each with its address.",
+    spec="https://github.com/nlweb-ai/NLWeb",
+)
+async def nlweb_ask(site: Site) -> Outcome:
+    page = await site.get("/ask?query=pricing", accept="application/json")
+    answer = json_object(page) if page.ok else None
+    if answer is None:
+        return failed("No /ask endpoint answering JSON.", evidence=[page.url])
+    if isinstance(answer.get("results"), list) or "_meta" in answer or "query_id" in answer:
+        return passed("/ask answers a question with structured results.", evidence=[page.url])
+    return warned(
+        "/ask answers JSON, but not in NLWeb's shape (no results, _meta or query_id).",
+        evidence=[page.url],
     )
 
 

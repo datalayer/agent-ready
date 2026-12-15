@@ -45,6 +45,8 @@ class CheckResult:
     est_score_gain: float = 0.0
     #: The addresses the check read, for whoever wants to see for themselves.
     evidence: list[str] = field(default_factory=list)
+    #: Serving an agent server on the site would make the check pass (`registry.AGENT_SERVER`).
+    closed_by_agent_server: bool = False
 
     @property
     def is_issue(self) -> bool:
@@ -66,6 +68,7 @@ class CheckResult:
             "naReason": self.na_reason,
             "estScoreGain": round(self.est_score_gain, 1),
             "evidence": list(self.evidence),
+            "closedByAgentServer": self.closed_by_agent_server,
         }
 
     @classmethod
@@ -85,6 +88,7 @@ class CheckResult:
             na_reason=data.get("naReason") or "",
             est_score_gain=float(data.get("estScoreGain") or 0),
             evidence=list(data.get("evidence") or []),
+            closed_by_agent_server=bool(data.get("closedByAgentServer")),
         )
 
 
@@ -139,6 +143,8 @@ class Fix:
     est_score_gain: float
     bonus: bool
     recommendation: str
+    #: Serving an agent server on the site would close it; else only the site's owner can.
+    closed_by_agent_server: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -148,6 +154,7 @@ class Fix:
             "estScoreGain": round(self.est_score_gain, 1),
             "bonus": self.bonus,
             "recommendation": self.recommendation,
+            "closedByAgentServer": self.closed_by_agent_server,
         }
 
     @classmethod
@@ -159,6 +166,7 @@ class Fix:
             est_score_gain=float(data.get("estScoreGain") or 0),
             bonus=bool(data.get("bonus")),
             recommendation=data.get("recommendation") or "",
+            closed_by_agent_server=bool(data.get("closedByAgentServer")),
         )
 
 
@@ -186,6 +194,9 @@ class Report:
     #: Where the auditor's own full report is, when it has one.
     report_url: str = ""
     score_max: int = 100
+    #: The score once an agent server serves the site: every open fix it closes passing.
+    #: None when it closes none (or the auditor does not say).
+    score_with_agent_server: int | None = None
 
     @property
     def checks(self) -> list[CheckResult]:
@@ -210,6 +221,7 @@ class Report:
             "topFixes": [fix.to_dict() for fix in self.top_fixes],
             "notes": list(self.notes),
             "reportUrl": self.report_url,
+            "scoreWithAgentServer": self.score_with_agent_server,
         }
 
     @classmethod
@@ -232,7 +244,33 @@ class Report:
             top_fixes=[Fix.from_dict(fix) for fix in data.get("topFixes") or []],
             notes=list(data.get("notes") or []),
             report_url=data.get("reportUrl") or "",
+            score_with_agent_server=data.get("scoreWithAgentServer"),
         )
+
+
+#: Where a file agents look for stands: drafted, already on the site, or not drafted.
+FileState = Literal["drafted", "published", "not_drafted"]
+
+
+@dataclass(frozen=True)
+class SiteFile:
+    """One file agents look for, as `agent ready generate-files` left it: its state and why."""
+
+    path: str
+    state: FileState
+    reason: str
+    #: The address it is to be served at, for a drafted file.
+    url: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"path": self.path, "state": self.state, "reason": self.reason, "url": self.url}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> SiteFile:
+        state = data["state"]
+        if state not in ("drafted", "published", "not_drafted"):
+            raise ValueError(f"A file's state is drafted, published or not_drafted, not {state!r}.")
+        return cls(path=data["path"], state=state, reason=data["reason"], url=data.get("url") or "")
 
 
 @dataclass
@@ -244,6 +282,8 @@ class Audit:
     reports: list[Report] = field(default_factory=list)
     #: An auditor that could not run, and the sentence saying why.
     failures: dict[str, str] = field(default_factory=dict)
+    #: The files agents look for, drafted or not, when they were asked for (the web report).
+    files: list[SiteFile] = field(default_factory=list)
 
     @property
     def primary(self) -> Report:
@@ -255,6 +295,7 @@ class Audit:
             "domain": self.domain,
             "reports": [report.to_dict() for report in self.reports],
             "failures": dict(self.failures),
+            "files": [one.to_dict() for one in self.files],
         }
 
     @classmethod
@@ -264,4 +305,5 @@ class Audit:
             domain=data["domain"],
             reports=[Report.from_dict(report) for report in data.get("reports") or []],
             failures=dict(data.get("failures") or {}),
+            files=[SiteFile.from_dict(one) for one in data.get("files") or []],
         )

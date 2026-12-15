@@ -67,6 +67,8 @@ AX_CONTRACT: dict[str, tuple[str, str, float, bool, bool]] = {
     "markdown-negotiation": ("markdown-negotiation", A, 1, True, False),
     "markdown-alternate": ("markdown-link-alternate", A, 1, True, False),
     "llms-full-txt": ("modular-llms-txt", A, 1, True, False),
+    "markdown-url-fallback": ("markdown-url-fallback", A, 2, True, False),
+    "pricing-md": ("pricing-md", A, 2, True, False),
     # Usability
     "public-api": ("public-api", U, 8, False, True),
     "oauth-metadata": ("oauth-support", U, 5, False, True),
@@ -83,6 +85,16 @@ AX_CONTRACT: dict[str, tuple[str, str, float, bool, bool]] = {
     "web-bot-auth": ("web-bot-auth-directory", U, 2, True, False),
     "auth-md": ("auth-md", U, 2, True, False),
     "mcp-server-card-quality": ("mcp-server-card", U, 2, True, False),
+    "nlweb-ask": ("nlweb-ask", U, 1, True, False),
+    # Usability, a live MCP session
+    "mcp-handshake": ("mcp-transport-modern", U, 1, True, True),
+    "mcp-server-identity": ("mcp-server-identity", U, 1, False, True),
+    "mcp-tools-listed": ("mcp-tool-listing", U, 3, False, True),
+    "mcp-tool-descriptions": ("mcp-tool-descriptions", U, 4, False, True),
+    "mcp-tool-schemas": ("mcp-param-schemas", U, 3, False, True),
+    "mcp-tool-names": ("mcp-tool-naming", U, 2, False, True),
+    "mcp-tool-annotations": ("mcp-tool-annotations", U, 3, False, True),
+    "mcp-auth-challenge": ("mcp-auth-mechanism, the challenge", U, 2, False, True),
 }
 
 #: ax's share of the score per layer.

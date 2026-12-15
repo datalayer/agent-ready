@@ -57,7 +57,7 @@ async def run(check_id: str, site):
 def test_usability_checks_are_described():
     checks = [spec for spec in CATALOGUE.values() if spec.layer == "usability"]
     ids = [spec.id for spec in checks]
-    assert len(ids) == len(set(ids)) == 19
+    assert len(ids) == len(set(ids)) == 28
     for spec in checks:
         assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", spec.id)
         assert spec.why and spec.why.endswith(".")
@@ -608,3 +608,20 @@ async def test_api_surface_is_found_once(make_site):
         assert first["sign_in"] == ["/login"]
     finally:
         await site.close()
+
+
+async def test_nlweb_ask_passes(make_site):
+    site = make_site({"/ask": {"query_id": "1", "results": [{"url": "https://example.com/a"}]}})
+    assert (await run("nlweb-ask", site)).status == "pass"
+
+
+async def test_nlweb_ask_warns_on_another_json(make_site):
+    assert (await run("nlweb-ask", make_site({"/ask": {"answer": "hello"}}))).status == "warning"
+
+
+async def test_nlweb_ask_fails_on_a_page_and_when_missing(make_site):
+    assert (
+        await run("nlweb-ask", make_site({"/ask": "<html><body>Ask</body></html>"}))
+    ).status == "fail"
+    assert (await run("nlweb-ask", make_site({}))).status == "fail"
+    assert CATALOGUE["nlweb-ask"].bonus

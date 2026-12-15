@@ -1,0 +1,81 @@
+---
+sidebar_position: 5
+title: How the audit fetches
+slug: /fetching
+---
+
+# How the audit fetches
+
+Every request of an audit, of `generate-files` and of a journey goes through
+one guard.
+
+## Bounded, always
+
+- A request asks for no compression (`accept-encoding: identity`). A site that
+  compresses anyway with gzip or deflate is decoded here a piece at a time,
+  never past the cap; any other encoding is refused.
+- A response's bytes are counted as they arrive, before and after decoding,
+  and the response is refused past 2.1 MB. A redirect's body counts too.
+  A page is read up to 2 MB.
+- A request has 30 seconds in all, its body included: a site that sends a byte
+  at a time does not hold the audit.
+
+## Public addresses only
+
+```bash
+agent ready audit https://example.com --public-only
+AGENT_READY_PUBLIC_ONLY=1 agent ready report https://example.com
+```
+
+`--public-only` is on `audit`, `report`, `fix`, `generate-files` and
+`journey`. `AGENT_READY_PUBLIC_ONLY=1` sets it for all of them, and
+`--any-address` turns it off again for one command. It is for a server that
+audits addresses other people type:
+
+- only `http` and `https`, with no user name or password in the address;
+- no local name: `localhost`, a single label, `.local`, `.localhost`,
+  `.internal`, `.lan`, `.home.arpa`, `.svc`, `.cluster.local`;
+- the name is resolved as an absolute name (`example.com.`), so no search
+  domain of the machine is tried, and every address it resolves to must be
+  public: loopback, private, shared (100.64/10), link-local, multicast,
+  reserved and unspecified addresses are refused, and so are the IPv6 forms
+  that wrap another address (IPv4-mapped, 6to4, Teredo, NAT64);
+- every redirect is a request of its own, checked the same way;
+- the connection goes to the address checked, the name kept for the `Host`
+  header and for TLS, through a connection pool of that name's own: a name
+  that resolves elsewhere after the check changes nothing, and no proxy of the
+  environment is used.
+
+A refusal never says what the name resolved to. An audit whose site is refused
+stops with exit 2:
+
+```text
+$ agent ready audit http://localhost:8817 --public-only
+http://localhost:8817: The address does not lead to a public website.
+$ echo $?
+2
+```
+
+A page the site links to that is refused is read as a page that did not
+answer, and the check that needed it says so.
+
+It is off by default: the command line runs on your own machine, where
+auditing your development server (`http://localhost:3000`) or a staging host
+on your network is what it is for.
+
+## From Python
+
+```python
+from agent_ready import run_audit
+from agent_ready.probe import Site
+
+audit = await run_audit("https://example.com", public_only=True)
+site = Site("https://example.com", public_only=True)
+```
+
+`agent_ready.network.GuardedTransport` is the guard itself, an httpx
+transport: `GuardedTransport(public_only=True)`, or wrapped around a transport
+of your own, `GuardedTransport(inner, max_bytes=…, seconds=…)`.
+Two options narrow it for a service that fetches for other people:
+`standard_ports=True` fetches only ports 80 and 443, and `decode=False`
+refuses a compressed answer instead of decoding it.

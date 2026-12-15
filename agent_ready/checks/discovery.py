@@ -146,6 +146,7 @@ def _walk(node: Any) -> list[dict[str, Any]]:
     why="Every crawler and agent reads robots.txt first to learn what it may fetch.",
     fix="Serve /robots.txt as text/plain with at least one User-agent group and its rules.",
     spec="https://www.rfc-editor.org/rfc/rfc9309",
+    agent_server=True,
 )
 async def robots_txt(site: Site) -> Outcome:
     page = await site.get("/robots.txt", accept=_ROBOTS_ACCEPT)
@@ -656,6 +657,7 @@ async def agent_skills_index(site: Site) -> Outcome:
         "Publish /.well-known/mcp/server-card.json: JSON with the server's `name` and its "
         "`serverUrl`."
     ),
+    agent_server=True,
 )
 async def mcp_server_card(site: Site) -> Outcome:
     paths = ["/.well-known/mcp/server-card.json", "/.well-known/mcp.json"]
@@ -714,6 +716,7 @@ async def a2a_agent_card(site: Site) -> Outcome:
         "each API to its service-desc and service-doc."
     ),
     spec="https://www.rfc-editor.org/rfc/rfc9727",
+    agent_server=True,
 )
 async def api_catalog(site: Site) -> Outcome:
     page = await site.get(

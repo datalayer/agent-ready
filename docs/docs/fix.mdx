@@ -1,0 +1,123 @@
+---
+sidebar_position: 3
+title: Fix what the audit found
+slug: /fix
+---
+
+# Fix what the audit found
+
+## A prompt for your coding agent
+
+```bash
+agent ready fix https://example.com                    # the top fixes
+agent ready fix https://example.com --check llms-txt   # one check
+```
+
+This prints a prompt for a coding agent. Paste it where your site's code is.
+
+```bash
+agent ready skill --install
+```
+
+This installs a skill (`.claude/skills/agent-ready/SKILL.md`) that teaches a
+coding agent the loop: audit, fix, audit again.
+
+## Draft the files agents look for
+
+```bash
+agent ready generate-files https://example.com             # writes under agent-ready-files/example.com/
+agent ready generate-files https://example.com --out public
+agent ready generate-files https://example.com --json      # the drafts as JSON, nothing written
+```
+
+The drafts are written from what the site already publishes: its title and
+description, the pages its homepage links to, the API, the sign-in and the MCP
+servers found on it. Nothing is invented.
+
+| File | Written to | What it is |
+| --- | --- | --- |
+| `llms.txt` | web root | The site's guide for agents: its docs, pages, API and MCP server. |
+| `robots.txt` | web root | An edit of the site's robots.txt: every line left as it is, one group added for the AI search crawlers and the agents acting for a person that the `User-agent: *` rules turn away (the site's other rules copied into it), and a `Sitemap:` line only for a sitemap that answers. Training crawlers and crawlers the site names are left as they are. |
+| `ai-catalog.json`, `ard.json` | `.well-known/` | An AI Catalog and an Agentic Resource Discovery catalog of the site. |
+| `poppy.json` | `.well-known/` | A Personal Agent Protocol 1.0 file. |
+| `api-catalog` | `.well-known/` | An RFC 9727 API catalog, when the site has an OpenAPI description. |
+| `server-card.json` | `.well-known/mcp/` | A draft MCP server card for each live MCP server that has none. A card for a server on another host is listed with its address, not written: `--json` carries its body. |
+
+Files are written under `<out>/<domain>/` (`--out` defaults to
+`agent-ready-files`), at the path each is served from. Nothing is replaced:
+when a file is already there, nothing is written and the command exits with 2,
+unless you pass `--force`. Exit codes: 0 written, 2 files already there, 3 the
+site did not answer.
+
+## The state of each file
+
+Each file agents look for is in one of three states:
+
+| State | What it means |
+| --- | --- |
+| `drafted` | Its draft is ready: read it, complete it, publish it at its path. |
+| `published` | The site already serves it: nothing is drafted over it. |
+| `not_drafted` | Nothing honest was found to put in it (no OpenAPI description to point an API catalog to, no MCP server answering): the reason says what is missing. |
+
+The command prints each file with its state:
+
+```text
+wrote …/agent-ready-files/localhost/llms.txt  llms.txt
+wrote …/agent-ready-files/localhost/.well-known/ai-catalog.json  AI Catalog 1.0
+wrote …/agent-ready-files/localhost/.well-known/ard.json  Agentic Resource Discovery 1.0
+wrote …/agent-ready-files/localhost/.well-known/poppy.json  Personal Agent Protocol 1.0
+published /robots.txt  Your robots.txt already lets AI search crawlers and agents acting for a person in.
+not drafted /.well-known/api-catalog  No OpenAPI description was found on the site to point to.
+not drafted /.well-known/mcp/server-card.json  No MCP server was found answering on the site.
+```
+
+With `--json`, the drafts are one document with `domain`, `productName`,
+`scannedAt`, `files`, `skipped` and `notes`. Each of `files` carries `"state": "drafted"` with its
+`path`, `url`, `spec`, `mediaType`, `content`, `body` and `notes`. Each of
+`skipped` carries its `path`, its `state` (`published` or `not_drafted`) and
+its `reason`. A program reads the `state`, never the sentence: `notes` repeats
+the reasons as `<path>: <reason>` sentences, for people.
+
+```bash
+agent ready generate-files http://localhost:8817 --json
+```
+
+```json
+{
+  "domain": "localhost",
+  "productName": "Acme",
+  "files": [
+    {"path": "/llms.txt", "state": "drafted", "url": "http://localhost:8817/llms.txt", "…": "…"}
+  ],
+  "skipped": [
+    {
+      "path": "/robots.txt",
+      "state": "published",
+      "reason": "Your robots.txt already lets AI search crawlers and agents acting for a person in."
+    },
+    {
+      "path": "/.well-known/api-catalog",
+      "state": "not_drafted",
+      "reason": "No OpenAPI description was found on the site to point to."
+    },
+    {
+      "path": "/.well-known/mcp/server-card.json",
+      "state": "not_drafted",
+      "reason": "No MCP server was found answering on the site."
+    }
+  ],
+  "notes": [
+    "/robots.txt: Your robots.txt already lets AI search crawlers and agents acting for a person in.",
+    "…"
+  ]
+}
+```
+
+(A small test site served on `localhost`; output trimmed.)
+
+From Python, `generate.draft_files(site)` returns the drafts:
+`Drafts.files` are the drafted ones, and `Drafts.not_drafted` maps each path
+left out to a `Left(state, reason)`.
+
+Some of these files, and the fixes behind them, an agent server serves for
+you: see [What an agent server closes](./agent-server.mdx).

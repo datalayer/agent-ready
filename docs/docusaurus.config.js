@@ -10,13 +10,15 @@ module.exports = {
   url: 'https://agent-ready.datalayer.tech',
   baseUrl: '/',
   onBrokenLinks: 'throw',
-  onBrokenMarkdownLinks: 'warn',
   favicon: 'img/favicon.ico',
   organizationName: 'datalayer',
   projectName: 'datalayer',
   markdown: {
     format: 'detect',
     mermaid: true,
+    hooks: {
+      onBrokenMarkdownLinks: 'warn',
+    },
   },
   plugins: [
     '@docusaurus/theme-live-codeblock',
@@ -143,6 +145,8 @@ module.exports = {
     [
       '@docusaurus/preset-classic',
       {
+        // The site has no blog: the preset's blog plugin is off.
+        blog: false,
         docs: {
           routeBasePath: '/',
           sidebarPath: require.resolve('./sidebars.js'),

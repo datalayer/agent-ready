@@ -44,7 +44,7 @@ def by_agent(blocked: tuple[str, ...], answer=(403, "Forbidden")):
 def test_every_accessibility_check_is_described() -> None:
     checks = [spec for spec in CATALOGUE.values() if spec.layer == "accessibility"]
     ids = [spec.id for spec in checks]
-    assert len(ids) == len(set(ids)) == 35
+    assert len(ids) == len(set(ids)) == 37
     for spec in checks:
         assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", spec.id), spec.id
         assert spec.why and spec.why.endswith("."), spec.id
@@ -285,6 +285,47 @@ async def test_markdown_alternate_passes(make_site) -> None:
 
 async def test_markdown_alternate_fails(make_site) -> None:
     assert (await run(make_site, "markdown-alternate", {"/": HOME})).status == "fail"
+
+
+# markdown-url-fallback, pricing-md
+
+LINKED = (
+    "<html><body><h1>Example</h1><a href='/plans/'>Plans</a><a href='/a.pdf'>A</a></body></html>"
+)
+
+
+async def test_markdown_url_fallback_passes(make_site) -> None:
+    routes = {"/": LINKED, "/plans.md": (200, {"content-type": "text/markdown"}, "# Plans")}
+    assert (await run(make_site, "markdown-url-fallback", routes)).status == "pass"
+
+
+async def test_markdown_url_fallback_fails_on_the_html_shell(make_site) -> None:
+    outcome = await run(make_site, "markdown-url-fallback", {"/": LINKED, "*": HOME})
+    assert outcome.status == "fail"
+    assert "/plans.md" in outcome.details
+    assert CATALOGUE["markdown-url-fallback"].bonus
+
+
+async def test_markdown_url_fallback_does_not_apply_without_an_inner_page(make_site) -> None:
+    assert (await run(make_site, "markdown-url-fallback", {"/": HOME})).status == "na"
+
+
+async def test_pricing_md_passes(make_site) -> None:
+    routes = {
+        "/pricing.md": (200, {"content-type": "text/markdown"}, "# Plans\n\nPro: $20 a month")
+    }
+    assert (await run(make_site, "pricing-md", routes)).status == "pass"
+
+
+async def test_pricing_md_warns_without_a_price(make_site) -> None:
+    routes = {"/pricing.md": (200, {"content-type": "text/markdown"}, "# Plans\n\nAsk us.")}
+    assert (await run(make_site, "pricing-md", routes)).status == "warning"
+
+
+async def test_pricing_md_fails_on_html_and_when_missing(make_site) -> None:
+    assert (await run(make_site, "pricing-md", {"/pricing.md": HOME})).status == "fail"
+    assert (await run(make_site, "pricing-md", {})).status == "fail"
+    assert CATALOGUE["pricing-md"].bonus
 
 
 # trust-pages

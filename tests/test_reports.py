@@ -237,3 +237,28 @@ def test_the_server_serves_a_comparison_and_each_sites_report(audit, tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_the_reports_list_the_files_with_their_state_and_why(audit):
+    from agent_ready.model import SiteFile
+
+    audit.files = [
+        SiteFile(
+            "/llms.txt", "drafted", "Drafted: a map | of the site.", "https://example.com/llms.txt"
+        ),
+        SiteFile("/robots.txt", "published", "You already publish one."),
+        SiteFile("/openapi.json", "not_drafted", "No API was found to describe."),
+    ]
+    text = markdown_report(audit)
+    assert "## The files agents look for" in text
+    assert "| `/llms.txt` | drafted | Drafted: a map \\| of the site. |" in text
+    assert "| `/openapi.json` | not drafted | No API was found to describe. |" in text
+    data = page_data([audit])["audits"][0]
+    assert [one["state"] for one in data["files"]] == ["drafted", "published", "not_drafted"]
+    assert Audit.from_dict(audit.to_dict()).files == audit.files
+    broken = audit.to_dict()
+    broken["files"][0]["state"] = "maybe"
+    with pytest.raises(ValueError, match="not 'maybe'"):
+        Audit.from_dict(broken)
+    audit.files = []
+    assert "## The files agents look for" not in markdown_report(audit)

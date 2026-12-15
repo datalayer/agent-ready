@@ -6,6 +6,74 @@
 
 # Changelog
 
+## 0.0.7
+
+- **Drafted files have a state**: each file of `generate-files --json`
+  carries `state: drafted`, and a new `skipped` list gives each file left out
+  with its `state`, `published` (the site serves it already) or `not_drafted`
+  (nothing honest to put in it), and its `reason`. `notes` keeps the
+  sentences for people. In Python, `Drafts.not_drafted` maps a path to a
+  `Left(state, reason)`.
+- **What an agent server closes**: a check declares `agent_server=True` when
+  serving an agent server on the site makes it pass (`robots-txt`, `llms-txt`,
+  `api-catalog`, `mcp-server-card`, `openapi-spec`, `mcp-server`). Each check
+  and fix of a report says so (`closedByAgentServer`), and the report gives
+  `scoreWithAgentServer`, the exact score with those fixes done (`null` when
+  it would not raise the score). The terminal and markdown reports mark them.
+- **Bounded fetching, and a public-only mode**: every request asks for no
+  compression; a gzip or deflate answer is decoded a piece at a time and any
+  other encoding refused; a response is refused past 2.1 MB, as sent and as
+  decoded, a redirect's body included; each request has 30 seconds in all.
+  `--public-only` (`audit`, `report`, `fix`, `generate-files`, `journey`),
+  `AGENT_READY_PUBLIC_ONLY=1` or `public_only=True` refuses local names and
+  every address that is not public, after resolution, on every redirect, and
+  pins the connection to the address checked, a connection pool per name.
+  Off by default: the command line audits your own development sites too.
+  `GuardedTransport(standard_ports=True)` fetches only ports 80 and 443, and
+  `decode=False` refuses a compressed answer rather than decoding it. A gzip
+  body said to be deflate is refused with a sentence.
+- **The web report shows them**: the score with an agent server beside the
+  score, a mark on each fix and check an agent server closes, and the files
+  agents look for, each `drafted`, `published` or `not_drafted` with its
+  reason. `agent ready report` drafts them beside the audit; `report.json`
+  carries them as the audit's `files` and `report.md` as a table.
+- **Results as documents**: `result.json` follows the `RunResult` schema
+  (version 1), checked before it is written; a single run now also records
+  its `goals`, `agents`, `levels` and `repeat`. `run bundle` writes saved
+  runs and sets of one site into one `ResultsBundle` file
+  (`agent-ready-results`, version 1), to share or upload, without the prompts
+  and answers unless `--answers`. `run schema --result` and `--bundle` print
+  their JSON Schemas.
+- **WebMCP, both registrations**: `webmcp-audit` also records the tools a
+  page registers with `window.toolManager.registerTool(tool, {signal})`, the
+  current draft's entry point, and reads a tool's description, input schema
+  and annotations under its `naturalLanguageProperties` as well as on the tool
+  itself, whichever entry point it came through. A tool is dropped when its
+  `signal` aborts. A tool's `entryPoint` may now be `toolManager`.
+- **Three checks**, each a bonus (earned, never lost): `markdown-url-fallback`
+  (a page as markdown at its address plus `.md`), `pricing-md` (a
+  `/pricing.md` naming what the offer costs) and `nlweb-ask` (an NLWeb `/ask`
+  endpoint answering a question with structured results).
+- **A live MCP session**: when a site declares an MCP server (a server card
+  naming an endpoint, or `/mcp` answering as one), the audit opens one
+  unauthenticated session over Streamable HTTP and reads what an agent meets.
+  It asks `server/discover` first, as the 2026-07-28 revision does (no
+  handshake, the protocol version on every request), falls back to
+  `initialize` for the earlier revisions (ending the session it was given),
+  then asks `tools/list` once. Eight checks in Usability: `mcp-handshake`
+  (bonus), `mcp-server-identity`, `mcp-tools-listed`,
+  `mcp-tool-descriptions`, `mcp-tool-schemas`, `mcp-tool-names`,
+  `mcp-tool-annotations` and `mcp-auth-challenge` (a 401 with
+  `WWW-Authenticate: Bearer resource_metadata=…`, RFC 9728, in place of a bare
+  refusal). No tool is ever called. Capped at 10 seconds a request, 30 for
+  the session, 512 kB an answer and 50 tools examined, through the same
+  guarded fetching, `--public-only` included. A site without an MCP server
+  is not judged on any of them; a site with one can now score lower or
+  higher than before. `Site.send` sends one JSON request through the guarded
+  client.
+- **Docs**: the site has a page per part: audit, files and fixes, agent
+  server, fetching, journeys and WebMCP, runs, ax.
+
 ## 0.0.6
 
 - **Web report**: the audited site is the page's heading, with its address as

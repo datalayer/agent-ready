@@ -34,10 +34,12 @@ def offline(monkeypatch, make_transport, good_site):
 
     asked = []
 
-    def audit(urls, external, quiet):
+    def audit(urls, external, quiet, public_only=None, files=False):
         import asyncio
 
         asked.append((list(urls), list(external)))
+        MODES.append(public_only)
+        FILES.append(files)
         return [
             asyncio.run(
                 run_audit(url, auditors=[AgentReadyAuditor(transport=make_transport(good_site))])
@@ -47,6 +49,12 @@ def offline(monkeypatch, make_transport, good_site):
 
     monkeypatch.setattr(cli, "_audit", audit)
     return asked
+
+
+#: The `public_only` each offline audit was asked with.
+MODES: list = []
+#: Whether each offline audit was asked to draft the site's files too.
+FILES: list = []
 
 
 def test_help_lists_the_commands():
@@ -217,6 +225,38 @@ def test_report_reads_ax_beside_ours_unless_local(offline, tmp_path, monkeypatch
     assert [external for _, external in offline] == [["ax"], []]
 
 
+def test_report_drafts_the_files_the_audit_does_not(offline, tmp_path, monkeypatch):
+    monkeypatch.setattr("agent_ready.web.serve_report", lambda audits, **options: None)
+    FILES.clear()
+    runner.invoke(app, ["audit", "example.com", "--out", str(tmp_path)], env=ENV)
+    result = runner.invoke(
+        app, ["report", "example.com", "--out", str(tmp_path), "--local", "--no-open"], env=ENV
+    )
+    assert result.exit_code == 0, plain(result.output)
+    assert FILES == [False, True]
+
+
+async def test_the_files_are_drafted_beside_the_audit(monkeypatch, make_transport, good_site):
+    from agent_ready import probe
+
+    real = probe.Site
+
+    def offline_site(url, **options):
+        options.pop("public_only", None)
+        return real(url, transport=make_transport(good_site), **options)
+
+    monkeypatch.setattr(probe, "Site", offline_site)
+    monkeypatch.setattr(
+        "agent_ready.auditors.AgentReadyAuditor",
+        lambda **options: AgentReadyAuditor(transport=make_transport(good_site)),
+    )
+    [audit] = await cli._audit_sites(["https://example.com"], [], files=True)
+    states = {one.state for one in audit.files}
+    assert states <= {"drafted", "published", "not_drafted"} and audit.files
+    assert all(one.reason for one in audit.files)
+    assert audit.to_dict()["files"][0]["state"] in states
+
+
 def test_report_opens_saved_reports_together(offline, tmp_path, monkeypatch):
     shown = []
     monkeypatch.setattr(
@@ -281,3 +321,11 @@ def test_journey_says_the_intent_it_picked_and_exits_0_whatever_the_verdict(monk
     data = json.loads(runner.invoke(app, ["journey", "example.com", "--json"], env=ENV).output)
     assert data["verdict"] == "unsatisfied" and data["blocked"] is True
     assert data["intentPicked"] is True
+
+
+def test_public_only_reaches_the_audit(offline, tmp_path):
+    result = runner.invoke(app, ["audit", "example.com", "--public-only", "--no-save"], env=ENV)
+    assert result.exit_code == 0, plain(result.output)
+    assert MODES[-1] is True
+    result = runner.invoke(app, ["audit", "example.com", "--no-save"], env=ENV)
+    assert result.exit_code == 0 and MODES[-1] is None

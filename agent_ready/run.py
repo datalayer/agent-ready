@@ -19,7 +19,11 @@ Grading is local and says what it is:
 - `satisfied` when the answer cites the site and no check fails, `unsatisfied`
   when there are graded checks and none passes, `partial` otherwise.
 
-Results are saved under `agent-ready-runs/<id>/`.
+Results are saved under `agent-ready-runs/<id>/`: `result.json` follows
+`RunResult` (version `RESULT_VERSION`), checked before it is written. A set of
+results bundled to be shared or uploaded (`agent ready run bundle`) follows
+`ResultsBundle`. Both schemas print with `agent ready run schema --result` and
+`--bundle`.
 """
 
 from __future__ import annotations
@@ -39,7 +43,14 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 # The agents.
 
@@ -220,8 +231,164 @@ class SetRequest(BaseModel):
         return [_goal(goal) for goal in goals]
 
 
+# The results: what a run or a set saves, and a bundle of them.
+
+#: The version of `result.json` and of a bundle; raised when a field changes meaning.
+RESULT_VERSION = 1
+#: What a bundle says it is, in its `format` field.
+BUNDLE_FORMAT = "agent-ready-results"
+#: The most results one bundle carries.
+MAX_BUNDLE_RESULTS = 20
+#: The most addresses a run records as cited, and the longest kept.
+MAX_CITED, MAX_URL = 50, 2048
+#: The longest answer and prompt a bundle carries, in characters (`--answers`).
+MAX_ANSWER, MAX_PROMPT = 20_000, 4_000
+#: The longest reason a judge's verdict keeps.
+MAX_WHY = 500
+
+Verdict = Literal["satisfied", "partial", "unsatisfied", "not_gradable"]
+#: A set's levels of help, and `run` for a single run.
+ResultLevel = Literal["need", "brand", "docs", "exact", "run"]
+AgentId = Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+
+
+class _Result(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+def _moment(value: str) -> str:
+    """An ISO 8601 moment, as it was written, or ValueError."""
+    datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return value
+
+
+class GradedCheck(_Result):
+    """A check as a judge agent graded it: `pass` is None when it could not be graded."""
+
+    name: str = Field(min_length=1, max_length=80)
+    instructions: str = Field(min_length=1, max_length=300)
+    passed: bool | None = Field(alias="pass")
+    why: str = Field(max_length=MAX_WHY + 100)
+    judge: str | None = Field(None, max_length=40)
+
+
+class RunRecord(_Result):
+    """One run: which goal, level, agent and repeat, its signals and its verdict.
+
+    `prompt` and `answer` are in the run's folder, not in `result.json`; a bundle made with
+    `--answers` carries them.
+    """
+
+    n: int = Field(ge=1, le=MAX_RUNS)
+    goal: int = Field(ge=1, le=MAX_GOALS, description="The goal, counted from 1.")
+    level: ResultLevel
+    repeat: int = Field(ge=1, le=MAX_REPEAT)
+    agent: str = AgentId
+    exit_code: int | None = Field(alias="exitCode")
+    seconds: float = Field(ge=0)
+    error: str = Field(max_length=1000)
+    visited: bool = Field(description="Whether the answer cites a page of the site.")
+    cited_urls: list[str] = Field(alias="citedUrls", max_length=MAX_CITED)
+    checks: list[GradedCheck] = Field(max_length=MAX_CHECKS)
+    verdict: Verdict
+    prompt: str | None = Field(None, max_length=MAX_PROMPT)
+    answer: str | None = Field(None, max_length=MAX_ANSWER)
+
+    @field_validator("cited_urls")
+    @classmethod
+    def _urls(cls, urls: list[str]) -> list[str]:
+        if any(len(url) > MAX_URL for url in urls):
+            raise ValueError(f"a cited address is longer than {MAX_URL} characters")
+        return urls
+
+
+class RunResult(_Result):
+    """A run or a set, as `agent-ready-runs/<id>/result.json` holds it."""
+
+    version: Literal[1] = RESULT_VERSION
+    id: str = Field(pattern=r"^\d{8}-\d{6}-[0-9a-f]{4}$", description="The folder's name.")
+    kind: Literal["run", "set"]
+    created_at: str = Field(alias="createdAt", max_length=40, description="ISO 8601, UTC.")
+    site: str = Field(min_length=1, max_length=253, description="The site, as a domain.")
+    brand: str | None = Field(None, max_length=200)
+    goals: list[str] = Field(min_length=1, max_length=MAX_GOALS)
+    agents: list[str] = Field(min_length=1, max_length=MAX_AGENTS)
+    levels: list[ResultLevel] = Field(min_length=1, max_length=MAX_LEVELS)
+    repeat: int = Field(ge=1, le=MAX_REPEAT)
+    notes: list[str] = Field(default_factory=list, max_length=20)
+    runs: list[RunRecord] = Field(min_length=1, max_length=MAX_RUNS)
+
+    @field_validator("created_at")
+    @classmethod
+    def _moment(cls, value: str) -> str:
+        return _moment(value)
+
+    @field_validator("goals")
+    @classmethod
+    def _goals_ok(cls, goals: list[str]) -> list[str]:
+        if any(len(goal) > 2000 for goal in goals):
+            raise ValueError("a goal is longer than 2000 characters")
+        return [_goal(goal) for goal in goals]
+
+    @field_validator("notes")
+    @classmethod
+    def _notes_ok(cls, notes: list[str]) -> list[str]:
+        if any(len(note) > 500 for note in notes):
+            raise ValueError("a note is longer than 500 characters")
+        return notes
+
+    @model_validator(mode="after")
+    def _runs_match(self) -> RunResult:
+        domain_of(self.site)
+        for record in self.runs:
+            if record.goal > len(self.goals):
+                raise ValueError(f"run {record.n} judges goal {record.goal}, and there is none")
+            if record.agent not in self.agents:
+                raise ValueError(f"run {record.n} names agent {record.agent!r}, not in agents")
+            if record.level not in self.levels:
+                raise ValueError(f"run {record.n} names level {record.level!r}, not in levels")
+        if len({record.n for record in self.runs}) != len(self.runs):
+            raise ValueError("two runs have the same n")
+        return self
+
+    def dump(self) -> dict[str, Any]:
+        """As JSON: the field names of the file, the empty prompt and answer left out."""
+        return self.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
+class ResultsBundle(_Result):
+    """Results of one site, bundled to be shared or uploaded: `agent ready run bundle`."""
+
+    format: Literal["agent-ready-results"] = BUNDLE_FORMAT
+    version: Literal[1] = RESULT_VERSION
+    created_at: str = Field(alias="createdAt", max_length=40, description="ISO 8601, UTC.")
+    generator: str = Field(max_length=80, description="The tool and version that bundled it.")
+    site: str = Field(min_length=1, max_length=253, description="The site of every result.")
+    results: list[RunResult] = Field(min_length=1, max_length=MAX_BUNDLE_RESULTS)
+
+    @field_validator("created_at")
+    @classmethod
+    def _moment(cls, value: str) -> str:
+        return _moment(value)
+
+    @model_validator(mode="after")
+    def _one_site(self) -> ResultsBundle:
+        site = domain_of(self.site)
+        for result in self.results:
+            if domain_of(result.site) != site:
+                raise ValueError(f"result {result.id} is about {result.site}, not {self.site}")
+        if len({result.id for result in self.results}) != len(self.results):
+            raise ValueError("a result is there twice")
+        return self
+
+    def dump(self) -> dict[str, Any]:
+        return self.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
 def schema(kind: str) -> dict[str, Any]:
-    return (SetRequest if kind == "set" else RunRequest).model_json_schema()
+    """The JSON Schema of a request (`run`, `set`), a saved result (`result`) or a bundle."""
+    models = {"run": RunRequest, "set": SetRequest, "result": RunResult, "bundle": ResultsBundle}
+    return models[kind].model_json_schema(by_alias=True)
 
 
 def domain_of(site: str) -> str:
@@ -480,7 +647,7 @@ def verdict_of(text: str | None) -> dict[str, Any] | None:
         except ValueError:
             continue
         if isinstance(data, dict) and isinstance(data.get("pass"), bool):
-            return {"pass": data["pass"], "why": str(data.get("why") or "")}
+            return {"pass": data["pass"], "why": str(data.get("why") or "")[:MAX_WHY]}
     return None
 
 
@@ -544,6 +711,7 @@ def run_one(
     done = execute(agent, prompt, timeout=timeout)
     answer = done.answer or ""
     cited = cited_urls(answer, domain) if done.answer else []
+    cited = [url for url in cited if len(url) <= MAX_URL][:MAX_CITED]
     graded = (
         grade_checks(goal, answer, checks, graded=agent.id, timeout=timeout, agents=agents)
         if done.answer
@@ -589,7 +757,22 @@ def request_yaml(request: RunRequest | SetRequest) -> str:
 
 
 def save(folder: Path, result: dict[str, Any], request: RunRequest | SetRequest) -> Path:
-    """Write a run or a set: request.yaml, result.json, and runs/<n>/ for each run."""
+    """Write a run or a set: request.yaml, result.json, and runs/<n>/ for each run.
+
+    `result.json` is checked against `RunResult` first: a result that does not follow it is
+    never written.
+    """
+    RunResult.model_validate(
+        {
+            "version": RESULT_VERSION,
+            **result,
+            "runs": [
+                {k: v for k, v in record.items() if k not in ("prompt", "answer")}
+                for record in result["runs"]
+            ],
+        }
+    )
+    result = {"version": RESULT_VERSION, **result}
     folder.mkdir(parents=True, exist_ok=False)
     (folder / "request.yaml").write_text(request_yaml(request), encoding="utf-8")
     summary = {**result, "runs": []}
@@ -619,6 +802,61 @@ def load(folder: Path) -> dict[str, Any]:
             text = where / f"{key}.txt"
             record[key] = text.read_text(encoding="utf-8") if text.is_file() else ""
     return result
+
+
+def bundle(folders: list[Path], *, answers: bool = False, generator: str = "") -> ResultsBundle:
+    """The saved runs and sets of `folders`, one site, as one `ResultsBundle`, or ValueError.
+
+    Without `answers`, the prompts and the agents' answers stay on this machine: the bundle
+    carries the verdicts and the signals only.
+    """
+    from agent_ready.__version__ import __version__
+
+    if not folders:
+        raise ValueError("No run or set to bundle.")
+    if len(set(folders)) != len(folders):
+        raise ValueError("A run or set is named twice: name each once.")
+    if len(folders) > MAX_BUNDLE_RESULTS:
+        raise ValueError(
+            f"{len(folders)} results, over the {MAX_BUNDLE_RESULTS} a bundle carries: name fewer."
+        )
+    results = []
+    for folder in folders:
+        data = load(folder)
+        for record in data["runs"]:
+            prompt, answer = record.pop("prompt", ""), record.pop("answer", "")
+            if answers:
+                record["prompt"], record["answer"] = prompt[:MAX_PROMPT], answer[:MAX_ANSWER]
+        try:
+            results.append(RunResult.model_validate(data))
+        except ValidationError as error:
+            raise ValueError(
+                f"{folder.name} does not follow the result schema "
+                f"(saved by an older agent-ready? run it again): {' '.join(problems(error))}"
+            ) from error
+    sites = sorted({domain_of(result.site) for result in results})
+    if len(sites) > 1:
+        raise ValueError(f"A bundle is about one site, and these are about {', '.join(sites)}.")
+    return ResultsBundle(
+        created_at=now(),
+        generator=generator or f"agent-ready {__version__}",
+        site=sites[0],
+        results=results,
+    )
+
+
+def saved_results(root: Path, site: str | None = None) -> list[Path]:
+    """The folders of the runs and sets saved under `root`, newest first, of one site if named."""
+    found = []
+    wanted = domain_of(site) if site else None
+    for path in sorted(root.glob("*/result.json"), reverse=True):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        if wanted is None or data.get("site") == wanted:
+            found.append(path.parent)
+    return found
 
 
 def saved_sets(root: Path) -> list[dict[str, Any]]:

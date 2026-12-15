@@ -25,6 +25,8 @@ export interface Check {
   naReason: string;
   estScoreGain: number;
   evidence: string[];
+  /** Whether an agent server on the site would close this check. */
+  closedByAgentServer: boolean;
 }
 
 export interface Layer {
@@ -46,6 +48,8 @@ export interface Fix {
   estScoreGain: number;
   bonus: boolean;
   recommendation: string;
+  /** Whether an agent server on the site would close this fix. */
+  closedByAgentServer: boolean;
 }
 
 export interface Report {
@@ -68,6 +72,20 @@ export interface Report {
   reportUrl: string;
   /** A prompt for a coding agent, covering the top fixes. */
   fixPrompt: string;
+  /** The score once an agent server closes what it can, or null when it adds nothing. */
+  scoreWithAgentServer: number | null;
+}
+
+/** Where a file agents look for stands: drafted, already on the site, or not drafted. */
+export type FileState = 'drafted' | 'published' | 'not_drafted';
+
+export interface SiteFile {
+  path: string;
+  state: FileState;
+  /** The sentence saying why. */
+  reason: string;
+  /** The address a drafted file is to be served at. */
+  url: string;
 }
 
 export interface Audit {
@@ -77,6 +95,8 @@ export interface Audit {
   reports: [Report, ...Report[]];
   /** An auditor that could not run, and the sentence saying why. */
   failures: Record<string, string>;
+  /** The files agents look for, drafted or not; empty when they were not asked for. */
+  files: SiteFile[];
 }
 
 /** What the page is given: one site's audit, or several to compare. */

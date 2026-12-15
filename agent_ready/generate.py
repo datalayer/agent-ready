@@ -12,6 +12,11 @@ it names.
 
 A file is left out, with the sentence saying why, when it cannot be drafted
 honestly: the site already publishes it, or nothing was found to put in it.
+
+Each file of the bundle (`Drafts.bundle`) carries its state as data, beside the
+sentences for people: `drafted` (its body is here), `published` (the site
+already serves it) or `not_drafted` (nothing honest to put in it: the reason
+says why). A program reads the state, never the sentence.
 """
 
 from __future__ import annotations
@@ -19,8 +24,10 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urljoin, urlsplit
 
+from agent_ready.model import FileState, SiteFile
 from agent_ready.probe import SEARCH_BOTS, USER_AGENTS, Page, Robots, Site
 
 DOC_WORDS = ("docs", "documentation", "developers", "api", "guide", "help", "faq")
@@ -67,13 +74,34 @@ class Draft:
         return json.loads(self.body)
 
 
+#: Every state a bundle's file can have, in the order a reader meets them.
+FILE_STATES: tuple[FileState, ...] = ("drafted", "published", "not_drafted")
+
+
+@dataclass(frozen=True)
+class Left:
+    """A file left out of the drafts: the site publishes it, or nothing honest was found for it."""
+
+    state: Literal["published", "not_drafted"]
+    #: The sentence saying why, for a person.
+    reason: str
+
+
 @dataclass
 class Drafts:
     domain: str
     product_name: str = ""
     files: list[Draft] = field(default_factory=list)
-    #: A file not drafted, and the sentence saying why.
-    not_drafted: dict[str, str] = field(default_factory=dict)
+    #: A file not drafted, by path: whether the site already publishes it, and why.
+    not_drafted: dict[str, Left] = field(default_factory=dict)
+
+    def published(self, path: str, reason: str = "You already publish one.") -> None:
+        """Say the site already serves the file at `path`."""
+        self.not_drafted[path] = Left("published", reason)
+
+    def left_out(self, path: str, reason: str) -> None:
+        """Say the file at `path` is not drafted: nothing honest was found to put in it."""
+        self.not_drafted[path] = Left("not_drafted", reason)
 
     def here(self) -> list[Draft]:
         """The drafts served from the domain itself: the ones written to disk."""
@@ -84,8 +112,29 @@ class Drafts:
         here = self.here()
         return [draft for draft in self.files if draft not in here]
 
+    def site_files(self) -> list[SiteFile]:
+        """Every file agents look for, in its state, with the sentence saying why."""
+        drafted = [
+            SiteFile(
+                draft.path,
+                "drafted",
+                f"The site does not publish it yet. {draft.what}",
+                draft.url,
+            )
+            for draft in self.files
+        ]
+        return drafted + [
+            SiteFile(path, left.state, left.reason) for path, left in self.not_drafted.items()
+        ]
+
     def bundle(self, read_at: str | None = None) -> dict:
-        """The drafts as one JSON document: every file with its body, and what was left out."""
+        """The drafts as one JSON document: every file with its body and its state, and what was
+        left out.
+
+        `files` are the drafted ones (`state: drafted`). `skipped` are the others, each with its
+        `state` (`published` or `not_drafted`) and its `reason`. `notes` repeats the reasons as
+        `<path>: <reason>` sentences, for people.
+        """
         return {
             "domain": self.domain,
             "productName": self.product_name,
@@ -93,6 +142,7 @@ class Drafts:
             "files": [
                 {
                     "path": draft.path,
+                    "state": "drafted",
                     "url": draft.url,
                     "spec": {
                         "name": draft.spec.name,
@@ -106,7 +156,11 @@ class Drafts:
                 }
                 for draft in self.files
             ],
-            "notes": [f"{path}: {why}" for path, why in self.not_drafted.items()],
+            "skipped": [
+                {"path": path, "state": left.state, "reason": left.reason}
+                for path, left in self.not_drafted.items()
+            ],
+            "notes": [f"{path}: {left.reason}" for path, left in self.not_drafted.items()],
         }
 
 
@@ -238,7 +292,7 @@ async def draft_files(site: Site) -> Drafts:
 
     # llms.txt
     if published_llms:
-        drafts.not_drafted["/llms.txt"] = "You already publish one."
+        drafts.published("/llms.txt")
     else:
         lines = [f"# {name}", ""]
         if description:
@@ -279,12 +333,17 @@ async def draft_files(site: Site) -> Drafts:
             ],
         )
     if edit is None:
-        drafts.not_drafted["/robots.txt"] = (
-            "Your robots.txt already lets AI search crawlers and agents acting for a person in."
-            if robots.found
-            else "The site serves no robots.txt, which lets every crawler in, and no sitemap "
-            "was found to name in one."
-        )
+        if robots.found:
+            drafts.published(
+                "/robots.txt",
+                "Your robots.txt already lets AI search crawlers and agents acting for a person in.",
+            )
+        else:
+            drafts.left_out(
+                "/robots.txt",
+                "The site serves no robots.txt, which lets every crawler in, and no sitemap "
+                "was found to name in one.",
+            )
     else:
         add(
             "/robots.txt",
@@ -409,7 +468,7 @@ async def draft_files(site: Site) -> Drafts:
 
     # api-catalog
     if surface["catalog"]:
-        drafts.not_drafted["/.well-known/api-catalog"] = "You already publish one."
+        drafts.published("/.well-known/api-catalog")
     elif openapi:
         link = {
             "anchor": site.origin + "/",
@@ -426,15 +485,15 @@ async def draft_files(site: Site) -> Drafts:
             API_CATALOG,
         )
     else:
-        drafts.not_drafted["/.well-known/api-catalog"] = (
-            "No OpenAPI description was found on the site to point to."
+        drafts.left_out(
+            "/.well-known/api-catalog", "No OpenAPI description was found on the site to point to."
         )
 
     # A server card for each MCP server that has none.
     if card:
-        drafts.not_drafted[MCP_CARD_PATH] = "You already publish one."
+        drafts.published(MCP_CARD_PATH)
     elif not servers:
-        drafts.not_drafted[MCP_CARD_PATH] = "No MCP server was found answering on the site."
+        drafts.left_out(MCP_CARD_PATH, "No MCP server was found answering on the site.")
     for url in [] if card else servers:
         origin = "{0.scheme}://{0.netloc}".format(urlsplit(url))
         drafts.files.append(
