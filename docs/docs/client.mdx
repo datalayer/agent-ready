@@ -1,0 +1,121 @@
+---
+sidebar_position: 9
+title: TypeScript client
+slug: /client
+---
+
+# TypeScript client
+
+Agent Ready on Datalayer keeps your sites, their audits over time, the fixes,
+the drafted files, the journeys, the comparison with other sites and the
+evaluations you upload. The TypeScript client asks it for them: one function
+for each route, typed, with no framework. It runs in a browser, in Node (an
+Electron main process, a VS Code extension host) and in a worker.
+
+It is the `client` entry of the `@datalayer/agent-ready` package of this
+repository (`src/client`). The package is not published to npm yet: build the
+entry from a checkout.
+
+```bash
+npm install
+npm run build:lib     # src/client → lib/client
+npm test              # the client's tests, against a fake fetch
+```
+
+## Ask
+
+Every function takes the client's options first: where Datalayer answers, the
+caller's token, and optionally the `fetch` to ask with.
+
+```ts
+import { addSite, listSites, readAudit, startAudit, measuring, ReadyRefused } from '@datalayer/agent-ready/client';
+
+const client = {
+  baseUrl: 'https://<your Datalayer address>',
+  getToken: () => readTheTokenFromYourStore(),   // or token: '…' for a fixed one
+};
+
+const site = await addSite(client, 'https://example.com');
+await startAudit(client, site.uid);                // answered at once, state: running
+
+let sites = await listSites(client);
+while (measuring(sites)) {                         // an audit of one of them runs
+  await new Promise(resolve => setTimeout(resolve, 4000));
+  sites = await listSites(client);
+}
+
+const latest = sites.find(one => one.uid === site.uid)?.latest;
+if (latest?.state === 'done') {
+  const audit = await readAudit(client, latest.uid);
+  console.log(audit.score, audit.grade, audit.fixes.map(fix => fix.name));
+}
+```
+
+`getToken` is read at each request, so a renewed token is used without making
+the client again. `fetch` defaults to the platform's; give your own to add a
+proxy, a timeout or a test double.
+
+## The functions
+
+| What | Function |
+| --- | --- |
+| Your sites, each with its newest audit | `listSites(client)` |
+| Add a site (your own, or a peer to compare with) | `addSite(client, url, { role, target })` |
+| Set or clear the score a site aims for | `setSiteTarget(client, siteUid, target)` |
+| Remove a site | `removeSite(client, siteUid)` |
+| Start an audit | `startAudit(client, siteUid)` |
+| The audits, newest first | `listAudits(client, siteUid?)` |
+| One audit in full: report, layers, fixes | `readAudit(client, auditUid)` |
+| The fixes of the newest finished audit | `listFixes(client, siteUid)` |
+| The finished audits over time | `readHistory(client, siteUid)` |
+| Your sites side by side | `compareSites(client)` |
+| The drafted files | `listFiles(client, siteUid)` |
+| One drafted file's body | `downloadFile(client, siteUid, path)` |
+| The agents and questions of a journey | `readJourneyOptions(client)` |
+| Follow an agent on a site | `runJourney(client, siteUid, { agent, intent })` |
+| The journeys, newest first | `listJourneys(client, siteUid?)` |
+| Upload a bundle of evaluation results | `uploadEvaluation(client, siteUid, bundle)` |
+| The uploaded evaluations | `listEvaluations(client, siteUid)` |
+| One evaluation with its results | `readEvaluation(client, evaluationUid)` |
+| Remove an evaluation | `removeEvaluation(client, evaluationUid)` |
+
+The records are typed (`ReadySite`, `ReadyAudit`, `ReadyFix`, `ReadyFile`,
+`ReadyJourney`, `ReadyHistory`, `ReadyEvaluation`…). What a score is, which
+fixes come first and what a check found are the engine's: the client reads
+them, it never works them out.
+
+`readyRequest(client, path, { method, body })` asks any route by its path, and
+`READY_PATHS` builds the paths.
+
+## Refusals
+
+An answer that is not a success throws `ReadyRefused`: its `message` is the
+service's own sentence (or, without one, `Agent Ready did not answer (502). Try
+again in a moment.`), its `status` the HTTP status, its `body` the answer as it
+came. A success that does not hold what was asked (a list of sites without its
+`sites`) throws too: nothing is read as empty by mistake.
+
+```ts
+try {
+  await addSite(client, 'localhost');
+} catch (error) {
+  if (error instanceof ReadyRefused && error.status === 422) {
+    show(error.message);
+  }
+}
+```
+
+## The readers
+
+Pure functions over the answers, with no request:
+
+- `ownSites(sites)`, `chosenSite(sites, uid)`: your own sites, and the one a
+  page is about;
+- `measuring(sites)`, `auditStamp(sites)`: whether an audit runs, and a value
+  that changes when one starts or finishes;
+- `scoreChange(points)`: how the score moved between the first and the last
+  finished audit;
+- `serverFixes(fixes)`: the fixes an agent server on the site closes;
+- `cellOf(table, goal, level, agent)`: one cell of an evaluation;
+- `bundleOf(text, size)`: the bundle a chosen file holds (the file
+  `agent ready run bundle` writes), or the sentence why it is not one.

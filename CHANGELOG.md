@@ -6,6 +6,19 @@
 
 # Changelog
 
+## Unreleased
+
+- **A TypeScript client** (`@datalayer/agent-ready/client`, `src/client`):
+  typed, framework-free functions for every route of Agent Ready on Datalayer
+  (sites, audits, fixes, history, comparison, drafted files and their
+  download, journeys, uploaded evaluations), each taking `{ baseUrl, token |
+  getToken, fetch? }`; `ReadyRefused` for an answer that is not a success,
+  with the service's sentence; the records' types; and the pure readers
+  (`ownSites`, `chosenSite`, `measuring`, `auditStamp`, `scoreChange`,
+  `serverFixes`, `cellOf`, `bundleOf`). Built with `npm run build:lib` into
+  `lib/client`, tested with `npm test`. Docs:
+  [TypeScript client](https://agent-ready.datalayer.tech/client).
+
 ## 0.0.7
 
 - **Drafted files have a state**: each file of `generate-files --json`

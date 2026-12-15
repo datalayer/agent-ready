@@ -600,6 +600,27 @@ print(report.score_with_agent_server, [f.id for f in report.top_fixes if f.close
 audit = asyncio.run(run_audit("https://example.com", public_only=True))
 ```
 
+## TypeScript client
+
+`src/client` is a typed, framework-free client of Agent Ready on Datalayer
+(your sites, their audits over time, the fixes, the drafted files, the
+journeys, the comparison and the uploaded evaluations), for a browser, Node,
+an Electron main process or a VS Code extension host. It is the `client` entry
+of the `@datalayer/agent-ready` package of this repository, which is not
+published to npm yet.
+
+```ts
+import { listSites, startAudit, readAudit } from '@datalayer/agent-ready/client';
+
+const client = { baseUrl: 'https://<your Datalayer address>', getToken: () => token };
+const sites = await listSites(client);
+await startAudit(client, sites[0].uid);
+```
+
+Each function takes `{ baseUrl, token | getToken, fetch? }` first; a refusal
+throws `ReadyRefused` with the service's sentence. See
+[TypeScript client](https://agent-ready.datalayer.tech/client).
+
 ## Development
 
 ```bash
@@ -607,6 +628,8 @@ pip install -e ".[test]"
 python -m pytest tests -q
 
 npm install && npm run build     # the web report, into agent_ready/static
+npm run build:lib                # the TypeScript client, src/client into lib/client
+npm test                         # the client's tests
 ```
 
 The web report is a React page (`src/report.tsx`) built into one script that

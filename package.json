@@ -14,10 +14,26 @@
     "url": "https://github.com/datalayer/agent-ready/issues"
   },
   "keywords": ["agent", "agent-ready", "audit", "ax", "datalayer"],
+  "exports": {
+    "./client": {
+      "types": "./lib/client/index.d.ts",
+      "import": "./lib/client/index.js",
+      "default": "./lib/client/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "client": ["lib/client/index.d.ts"]
+    }
+  },
   "scripts": {
     "build": "npm run build:report",
     "build:report": "vite build --config vite.report.config.ts",
+    "build:lib": "tsc -p tsconfig.lib.json",
     "clean": "rimraf agent_ready/static tsconfig.tsbuildinfo",
+    "clean:lib": "rimraf lib",
+    "test": "vitest run src",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -36,6 +52,7 @@
     "rimraf": "^5.0.0",
     "typescript": "5.9.3",
     "vite": "7.3.6",
-    "vite-plugin-treat-umd-as-commonjs": "^0.1.4"
+    "vite-plugin-treat-umd-as-commonjs": "^0.1.4",
+    "vitest": "^3.2.4"
   }
 }
