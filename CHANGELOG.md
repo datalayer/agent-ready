@@ -6,6 +6,17 @@
 
 # Changelog
 
+## 0.0.10
+
+- **The client reads the caller's usage**: `readUsage(client)` asks
+  `GET /ready/usage` and answers the audits, journeys and uploads started
+  today and the caller's sites, each against its limit, with when the day
+  starts again (`ReadyUsage`). A service without the route is refused with
+  its status (`ReadyRefused`, 404), never read as zeros.
+- **An uploaded evaluation is typed with its bundle**: `ReadyEvaluation.bundle`
+  (`EvaluationBundle`, `EvaluationResult`, `EvaluationRun`, `EvaluationCheck`),
+  the results run by run as the service answers them.
+
 ## 0.0.9
 
 - **A site published on IPv4 and IPv6 is reached from a machine with no IPv6

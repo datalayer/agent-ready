@@ -187,4 +187,68 @@ export type EvaluationTable = {
   cells: EvaluationCell[];
 };
 
-export type ReadyEvaluation = ReadyEvaluationSummary & { matrix: EvaluationTable[] };
+/** A check of a run as a judge agent graded it; `pass` is `null` when it could not be graded. */
+export type EvaluationCheck = { name: string; instructions: string; pass: boolean | null; why: string; judge?: string | null };
+
+/** How a run ended: satisfied, partly, not, or with no answer to grade. */
+export type EvaluationVerdict = 'satisfied' | 'partial' | 'unsatisfied' | 'not_gradable';
+
+/** One run of a result, as the engine records it; the prompt and the answer only in a bundle made with `--answers`. */
+export type EvaluationRun = {
+  n: number;
+  /** The goal, counted from 1 in the result's `goals`. */
+  goal: number;
+  level: string;
+  repeat: number;
+  agent: string;
+  exitCode: number | null;
+  seconds: number;
+  /** Why the agent gave no answer; empty when it answered. */
+  error: string;
+  /** Whether the answer cites a page of the site. */
+  visited: boolean;
+  citedUrls: string[];
+  checks: EvaluationCheck[];
+  verdict: EvaluationVerdict;
+  prompt?: string;
+  answer?: string;
+};
+
+/** One result of a bundle as the engine saved it: a run or a set, with its runs. */
+export type EvaluationResult = {
+  id: string;
+  kind: 'run' | 'set';
+  createdAt: string;
+  site: string;
+  brand?: string | null;
+  goals: string[];
+  agents: string[];
+  levels: string[];
+  repeat: number;
+  notes?: string[];
+  runs: EvaluationRun[];
+};
+
+/** The file `agent ready run bundle` writes, as the service validated and kept it. */
+export type EvaluationBundle = { format: 'agent-ready-results'; version: number; createdAt: string; generator: string; site: string; results: EvaluationResult[] };
+
+/** One uploaded evaluation in full: its counts, its matrix and the bundle it was read from. */
+export type ReadyEvaluation = ReadyEvaluationSummary & { matrix: EvaluationTable[]; bundle: EvaluationBundle };
+
+/** What is used of something limited, and its limit. */
+export type ReadyAllowance = { used: number; limit: number };
+
+/**
+ * What the caller used of their day (audits, journeys, uploads: counted in UTC,
+ * starting again at `resetsAt`) and of the sites they may have, each against
+ * its limit.
+ */
+export type ReadyUsage = {
+  day: string;
+  resetsAt: string;
+  audits: ReadyAllowance;
+  journeys: ReadyAllowance;
+  evaluations: ReadyAllowance;
+  ownSites: ReadyAllowance;
+  peerSites: ReadyAllowance;
+};

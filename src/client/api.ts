@@ -7,7 +7,7 @@
 /**
  * Every route of Agent Ready on Datalayer, one function each: the caller's
  * sites, their audits, the fixes, the drafted files, the journeys, the
- * comparison, the history and the uploaded evaluations. Each takes the
+ * comparison, the history, the uploaded evaluations and the caller's usage. Each takes the
  * client's options first; a refusal throws `ReadyRefused` with the service's
  * sentence, and an answer without what it is asked for is refused rather than
  * read as nothing.
@@ -27,6 +27,7 @@ import type {
   ReadyJourney,
   ReadyJourneyOptions,
   ReadySite,
+  ReadyUsage,
   SiteRole
 } from './types.js';
 
@@ -48,7 +49,8 @@ export const READY_PATHS = {
   compare: '/compare',
   history: (siteUid: string): string => `/sites/${id(siteUid)}/history`,
   siteEvaluations: (siteUid: string): string => `/sites/${id(siteUid)}/evaluations`,
-  evaluation: (evaluationUid: string): string => `/evaluations/${id(evaluationUid)}`
+  evaluation: (evaluationUid: string): string => `/evaluations/${id(evaluationUid)}`,
+  usage: '/usage'
 } as const;
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -212,4 +214,18 @@ export async function readEvaluation(client: ReadyClientOptions, evaluationUid: 
 /** Remove an uploaded evaluation. */
 export async function removeEvaluation(client: ReadyClientOptions, evaluationUid: string): Promise<void> {
   await readyRequest(client, READY_PATHS.evaluation(evaluationUid), { method: 'DELETE' });
+}
+
+// --- usage ---------------------------------------------------------------------------------------
+
+/** What the caller used of their day and of their sites, each against its limit. */
+export async function readUsage(client: ReadyClientOptions): Promise<ReadyUsage> {
+  const usage = oneOf<ReadyUsage>(await readyRequest(client, READY_PATHS.usage), 'usage');
+  for (const key of ['audits', 'journeys', 'evaluations', 'ownSites', 'peerSites'] as const) {
+    const held = record(usage[key]);
+    if (typeof held.used !== 'number' || typeof held.limit !== 'number') {
+      throw new Error(`Agent Ready answered its usage without its ${key}.`);
+    }
+  }
+  return usage;
 }

@@ -25,6 +25,7 @@ import {
   readEvaluation,
   readHistory,
   readJourneyOptions,
+  readUsage,
   ReadyRefused,
   readyUrl,
   refusalOf,
@@ -263,6 +264,29 @@ describe('evaluations', () => {
     };
     expect(cellOf(table, 0, 'need', 'agent-a')?.satisfied).toBe(2);
     expect(cellOf(table, 1, 'need', 'agent-a')).toBeUndefined();
+  });
+});
+
+describe('usage', () => {
+  const usage = {
+    day: '2026-12-15',
+    resetsAt: '2026-12-16T00:00:00Z',
+    audits: { used: 2, limit: 20 },
+    journeys: { used: 0, limit: 30 },
+    evaluations: { used: 1, limit: 20 },
+    ownSites: { used: 1, limit: 5 },
+    peerSites: { used: 0, limit: 10 }
+  };
+
+  it('reads what the day and the sites hold against their limits', async () => {
+    const { asked, client } = fake({ usage });
+    expect(await readUsage(client)).toEqual(usage);
+    expect(asked.map(one => [one.method, one.url.split('/ready')[1]])).toEqual([['GET', '/usage']]);
+  });
+
+  it('refuses a usage without one of its counts, and says a service that has no such route', async () => {
+    await expect(readUsage(fake({ usage: { ...usage, journeys: {} } }).client)).rejects.toThrow('without its journeys');
+    await expect(readUsage(fake({ detail: 'Not Found' }, 404).client)).rejects.toMatchObject({ name: 'ReadyRefused', status: 404 });
   });
 });
 
