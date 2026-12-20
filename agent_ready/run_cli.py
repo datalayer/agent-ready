@@ -54,11 +54,15 @@ run_app = Typer(
     ),
     short_help="Run a goal with a coding agent installed here and grade its answer.",
     no_args_is_help=True,
+    # A crash never prints the values a command held (a key, a token).
+    pretty_exceptions_show_locals=False,
 )
 set_app = Typer(
     name="set",
     help="Run every goal at every level of help with every agent, and compare.",
     no_args_is_help=True,
+    # A crash never prints the values a command held (a key, a token).
+    pretty_exceptions_show_locals=False,
 )
 run_app.add_typer(set_app, name="set")
 

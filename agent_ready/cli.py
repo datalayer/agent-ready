@@ -32,6 +32,8 @@ app = Typer(
     ),
     short_help="Measure and improve a website's readiness for AI agents.",
     no_args_is_help=True,
+    # A crash never prints the values a command held (a key, a token).
+    pretty_exceptions_show_locals=False,
 )
 app.add_typer(run_app, name="run")
 
