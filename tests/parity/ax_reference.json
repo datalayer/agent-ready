@@ -1,16 +1,58 @@
 {
   "about": "ax's reading of real sites, the reference our score is held close to. Refresh with: python -m tests.parity.refresh",
-  "axVersion": "1.42.0",
-  "scannedAt": "2026-12-13",
+  "axVersion": "1.43.0",
+  "scannedAt": "2026-12-30",
   "tolerance": 12,
   "meanTolerance": 8,
   "sites": {
-    "deepnote.com": {"score": 63, "layers": {"discovery": 92, "accessibility": 69, "usability": 44}},
-    "kaggle.com": {"score": 53, "layers": {"discovery": 73, "accessibility": 45, "usability": 49}},
-    "databricks.com": {"score": 49, "layers": {"discovery": 73, "accessibility": 66, "usability": 24}},
-    "datalayer.ai": {"score": 8, "layers": {"discovery": 14, "accessibility": 13, "usability": 2}},
-    "b19.be": {"score": 37, "layers": {"discovery": 50, "accessibility": 79, "usability": 0}},
-    "themerode.com": {"score": 25, "layers": {"discovery": 33, "accessibility": 47, "usability": 7}}
+    "deepnote.com": {
+      "score": 63,
+      "layers": {
+        "discovery": 92,
+        "accessibility": 69,
+        "usability": 44
+      }
+    },
+    "kaggle.com": {
+      "score": 57,
+      "layers": {
+        "discovery": 91,
+        "accessibility": 45,
+        "usability": 49
+      }
+    },
+    "databricks.com": {
+      "score": 53,
+      "layers": {
+        "discovery": 91,
+        "accessibility": 66,
+        "usability": 24
+      }
+    },
+    "datalayer.ai": {
+      "score": 14,
+      "layers": {
+        "discovery": 41,
+        "accessibility": 13,
+        "usability": 2
+      }
+    },
+    "b19.be": {
+      "score": 34,
+      "layers": {
+        "discovery": 33,
+        "accessibility": 79,
+        "usability": 0
+      }
+    },
+    "themerode.com": {
+      "score": 37,
+      "layers": {
+        "discovery": 83,
+        "accessibility": 47,
+        "usability": 7
+      }
+    }
   },
   "notCompared": {
     "hex.tech": "The site challenges this kind of vantage point and lets ax's in: the two auditors do not see the same site.",
