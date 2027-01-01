@@ -43,7 +43,8 @@ OFFICIAL_WEBSITE = "P856"
 _SUFFIX_LABELS = frozenset({"co", "com", "org", "net", "ac", "gov", "edu"})
 #: What a page calls a command-line tool.
 CLI_WORD = re.compile(r"\bCLI\b|command[- ]line", re.IGNORECASE)
-_NAME = r"(@?[A-Za-z0-9](?:[A-Za-z0-9._/-]*[A-Za-z0-9])?)"
+#: A package in a command, as a shell takes it: quoted or not.
+_NAME = r"['\"]?(@?[A-Za-z0-9](?:[A-Za-z0-9._/-]*[A-Za-z0-9])?)"
 _PYPI_INSTALL = re.compile(
     rf"\b(?:pip3? install|pipx install|pipx run|uv tool install|uv pip install|uvx) {_NAME}"
 )

@@ -163,7 +163,8 @@ class _Reader(HTMLParser):
         self._break(tag)
 
     def _break(self, tag: str) -> None:
-        if tag not in _INLINE and not self._skip:
+        # An icon or a script in a sentence does not end it.
+        if tag not in _INLINE and tag not in _SKIPPED and not self._skip:
             self._blocks.append([])
 
     def handle_endtag(self, tag: str) -> None:

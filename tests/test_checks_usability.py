@@ -571,6 +571,18 @@ async def test_cli_tool_reads_a_block_whole_whatever_is_marked_in_it(make_site):
     assert (await run("cli-tool", make_site(routes))).status == "pass"
 
 
+async def test_an_icon_in_a_sentence_does_not_end_it(make_site):
+    home = "<html><body><p>The <a href='/cli'>CLI<svg><path/></svg></a>: <code>pip install <i>exa</i></code></p></body></html>"
+    routes = {"/": home, NPM_SEARCH: npm(), "/pypi/exa/json": PYPI_OWNED}
+    assert (await run("cli-tool", make_site(routes))).status == "pass"
+
+
+@pytest.mark.parametrize("command", ["pip install 'exa'", 'pip install "exa"', "uvx 'exa'"])
+async def test_a_quoted_package_is_the_package(make_site, command):
+    site = make_site(cli_site(f"The CLI: `{command}`", **{"/pypi/exa/json": PYPI_OWNED}))
+    assert (await run("cli-tool", site)).status == "pass"
+
+
 async def test_cli_tool_asks_for_the_named_package_when_npm_search_does_not_answer(make_site):
     routes = cli_site("The CLI: `pip install exa`", **{"/pypi/exa/json": PYPI_OWNED})
     del routes[NPM_SEARCH]
