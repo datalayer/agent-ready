@@ -512,6 +512,44 @@ async def test_cli_tool_warns_when_only_mentioned(make_site):
     assert outcome.fraction == 0.67
 
 
+def cli_site(line: str, **registry):
+    """A site whose llms.txt names its command-line tool on one line."""
+    return {"/": BROCHURE, "/llms.txt": f"# Example\n\n{line}\n", NPM_SEARCH: npm(), **registry}
+
+
+PYPI_OWNED = {
+    "info": {"name": "exa", "summary": "", "project_urls": {"Home": "https://example.com"}}
+}
+
+
+async def test_cli_tool_passes_with_the_package_the_site_installs_it_with(make_site):
+    line = "- [CLI](https://example.com/cli): the command-line tool, `pip install exa`"
+    outcome = await run("cli-tool", make_site(cli_site(line, **{"/pypi/exa/json": PYPI_OWNED})))
+    assert outcome.status == "pass"
+    assert "exa (PyPI)" in outcome.details
+
+
+async def test_cli_tool_passes_with_an_npm_package_that_has_a_command(make_site):
+    package = {"name": "exa", "homepage": "https://example.com", "bin": {"exa": "cli.js"}}
+    site = make_site(cli_site("The CLI: `npm install -g exa`", **{"/exa/latest": package}))
+    assert (await run("cli-tool", site)).status == "pass"
+    del package["bin"]
+    site = make_site(cli_site("The CLI: `npm install -g exa`", **{"/exa/latest": package}))
+    assert (await run("cli-tool", site)).status == "warning"
+
+
+async def test_cli_tool_does_not_count_the_package_of_somebody_else(make_site):
+    other = {"info": {"name": "exa", "project_urls": {"Home": "https://other.net"}}}
+    site = make_site(cli_site("The CLI: `pip install exa`", **{"/pypi/exa/json": other}))
+    assert (await run("cli-tool", site)).status == "warning"
+
+
+async def test_cli_tool_does_not_take_an_sdk_for_a_command_line_tool(make_site):
+    lines = "We have a CLI.\n\nThe SDK: `pip install exa`"
+    site = make_site(cli_site(lines, **{"/pypi/exa/json": PYPI_OWNED}))
+    assert (await run("cli-tool", site)).status == "warning"
+
+
 async def test_a_package_in_the_brand_github_organization_counts(make_site):
     project = {
         "info": {
@@ -537,7 +575,7 @@ async def test_oauth_metadata_follows_the_protected_resource(make_site):
 
     def handler(request):
         if request.url.host == "auth.example.com" and request.url.path.startswith("/.well-known/"):
-            return httpx.Response(200, json=OAUTH)
+            return httpx.Response(200, json={**OAUTH, "issuer": "https://auth.example.com"})
         return httpx.Response(404, text="Not found")
 
     routes["*"] = handler
@@ -545,6 +583,53 @@ async def test_oauth_metadata_follows_the_protected_resource(make_site):
     assert (await run("oauth-metadata", site)).status == "pass"
     site = make_site(routes)
     assert (await run("oauth-scopes", site)).status == "pass"
+
+
+def hosted_mcp(resource: str = "https://mcp.example.net/mcp", issuer: str = ""):
+    """A site whose card names an MCP server on another host, which guards it with OAuth."""
+    named = "https://auth.example.net/oauth"
+
+    def handler(request):
+        address = f"{request.url.host}{request.url.path}"
+        if address == "mcp.example.net/.well-known/oauth-protected-resource/mcp":
+            body = {
+                "resource": resource,
+                "authorization_servers": [named],
+                "scopes_supported": ["read", "write"],
+            }
+            return httpx.Response(200, json=body)
+        if address == "auth.example.net/.well-known/oauth-authorization-server/oauth":
+            return httpx.Response(200, json={**OAUTH, "issuer": issuer or named})
+        return httpx.Response(404, text="Not found")
+
+    return {
+        "/": DEV_HOME,
+        "/.well-known/mcp/server-card.json": {**CARD, "serverUrl": "https://mcp.example.net/mcp"},
+        "*": handler,
+    }
+
+
+@pytest.mark.parametrize("check_id", ["oauth-metadata", "oauth-scopes", "oauth-protected-resource"])
+async def test_oauth_follows_the_mcp_server_the_card_names(make_site, check_id):
+    assert (await run(check_id, make_site(hosted_mcp()))).status == "pass"
+
+
+@pytest.mark.parametrize("check_id", ["oauth-metadata", "oauth-scopes", "oauth-protected-resource"])
+async def test_oauth_metadata_of_another_resource_does_not_count(make_site, check_id):
+    site = make_site(hosted_mcp(resource="https://other.example.net/mcp"))
+    assert (await run(check_id, site)).status == "fail"
+
+
+async def test_oauth_metadata_of_another_issuer_does_not_count(make_site):
+    site = make_site(hosted_mcp(issuer="https://other.example.net"))
+    assert (await run("oauth-metadata", site)).status == "fail"
+
+
+async def test_oauth_is_not_looked_for_on_a_host_no_card_names(make_site):
+    routes = hosted_mcp()
+    del routes["/.well-known/mcp/server-card.json"]
+    site = make_site(routes)
+    assert (await run("oauth-metadata", site)).status == "fail"
 
 
 async def test_mcp_server_warns_with_a_package_only(make_site):

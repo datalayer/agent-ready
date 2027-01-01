@@ -29,6 +29,7 @@ from urllib.parse import quote, urlsplit
 from agent_ready.probe import Page, Site
 
 NPM_SEARCH = "https://registry.npmjs.org/-/v1/search?text={}&size=20"
+NPM_PACKAGE = "https://registry.npmjs.org/{}/latest"
 PYPI_PROJECT = "https://pypi.org/pypi/{}/json"
 WIKIDATA_API = "https://www.wikidata.org/w/api.php"
 WIKIDATA_SEARCH = (
@@ -40,6 +41,17 @@ OFFICIAL_WEBSITE = "P856"
 
 #: Second-level labels that are part of the suffix, not the brand (`brand.co.uk`).
 _SUFFIX_LABELS = frozenset({"co", "com", "org", "net", "ac", "gov", "edu"})
+#: What a page calls a command-line tool.
+CLI_WORD = re.compile(r"\bCLI\b|command[- ]line", re.IGNORECASE)
+_NAME = r"(@?[A-Za-z0-9][A-Za-z0-9._/-]*[A-Za-z0-9])"
+_PYPI_INSTALL = re.compile(
+    rf"\b(?:pip3? install|pipx install|pipx run|uv tool install|uv pip install|uvx) {_NAME}"
+)
+_NPM_INSTALL = re.compile(
+    rf"\b(?:npm (?:install|i) (?:-g|--global)|npx(?: -y| --yes)?|pnpm dlx|pnpm add -g|bunx) {_NAME}"
+)
+#: The most install commands followed on one page.
+_MAX_INSTALLS = 3
 _CLI = re.compile(r"(^|[-/_ ])(cli|command[- ]line)($|[-/_ ])", re.IGNORECASE)
 _MCP = re.compile(r"(^|[-/_ @])mcp($|[-/_ ])", re.IGNORECASE)
 _PACKAGES = "_agent_ready_packages"
@@ -146,6 +158,45 @@ def _pypi_package(data: Any, brand: str, domain: str) -> Package | None:
     if not _owned(addresses, brand, domain) and f"@{domain}" not in mail:
         return None
     return Package("PyPI", info["name"], str(info.get("summary") or ""))
+
+
+def _npm_package(data: Any, brand: str, domain: str) -> Package | None:
+    """An npm package's latest version, when it is the brand's and installs a command (`bin`)."""
+    if not isinstance(data, dict) or not isinstance(data.get("name"), str) or not data.get("bin"):
+        return None
+    repository = data.get("repository")
+    address = repository.get("url") if isinstance(repository, dict) else repository
+    name = data["name"]
+    if not name.startswith(f"@{brand}/") and not _owned(
+        [data.get("homepage"), address], brand, domain
+    ):
+        return None
+    return Package("npm", name, str(data.get("description") or ""))
+
+
+async def installed_package(site: Site, text: str) -> Package | None:
+    """The brand's package a page installs its command-line tool with.
+
+    A tool is often published under a name that does not say what it is (`acme`, not `acme-cli`):
+    the site says it, where it names the command-line tool and the command that installs it on
+    one line. The registry is then asked whether the package exists and is the brand's.
+    """
+    brand = brand_of(site.domain)
+    if not brand or not site.asks_outside:
+        return None
+    asked: list[tuple[str, str]] = []
+    for line in text.splitlines():
+        if CLI_WORD.search(line):
+            asked += [("PyPI", name) for name in _PYPI_INSTALL.findall(line)]
+            asked += [("npm", name) for name in _NPM_INSTALL.findall(line)]
+    for registry, name in list(dict.fromkeys(asked))[:_MAX_INSTALLS]:
+        address = PYPI_PROJECT if registry == "PyPI" else NPM_PACKAGE
+        data = _json(await site.outside(address.format(quote(name))))
+        read = _pypi_package if registry == "PyPI" else _npm_package
+        package = read(data, brand, site.domain)
+        if package:
+            return package
+    return None
 
 
 async def _find(site: Site) -> Packages:

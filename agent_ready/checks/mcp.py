@@ -36,7 +36,12 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from agent_ready.__version__ import __version__
-from agent_ready.checks.usability import MCP_ACCEPT, _api_surface, _mcp_live
+from agent_ready.checks.usability import (
+    MCP_ACCEPT,
+    _api_surface,
+    _mcp_live,
+    resource_metadata_urls,
+)
 from agent_ready.probe import Page, Site
 from agent_ready.registry import Outcome, check, failed, not_applicable, passed, warned
 
@@ -695,15 +700,6 @@ async def mcp_tool_annotations(site: Site) -> Outcome:
 # Sign-in.
 
 
-def _resource_metadata_paths(url: str) -> list[str]:
-    """Where RFC 9728 puts a protected resource's metadata: at the endpoint's path, then the root."""
-    parts = urlsplit(url)
-    origin = f"{parts.scheme}://{parts.netloc}"
-    path = parts.path.rstrip("/")
-    found = [f"{origin}/.well-known/oauth-protected-resource{path}"] if path else []
-    return [*found, f"{origin}/.well-known/oauth-protected-resource"]
-
-
 async def _names_authorization_server(site: Site, url: str) -> bool:
     page = await site.get(url, accept="application/json,*/*;q=0.8")
     if not page.ok or page.is_html:
@@ -759,7 +755,7 @@ async def mcp_auth_challenge(site: Site) -> Outcome:
             "authorization_servers list (RFC 9728).",
             evidence=evidence,
         )
-    for candidate in _resource_metadata_paths(session.url):
+    for candidate in resource_metadata_urls(session.url):
         if await _names_authorization_server(site, candidate):
             header = (
                 "a challenge with no resource_metadata"

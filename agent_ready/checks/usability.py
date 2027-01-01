@@ -19,7 +19,7 @@ from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 from agent_ready.html import Document, Form
-from agent_ready.packages import brand_packages
+from agent_ready.packages import CLI_WORD, brand_packages, installed_package
 from agent_ready.probe import Page, Site
 from agent_ready.registry import Outcome, check, failed, not_applicable, passed, warned
 from agent_ready.webmcp import UNNAMED_TYPES, description_problem, name_problem
@@ -603,13 +603,54 @@ async def agent_skills(site: Site) -> Outcome:
 PROTECTED_RESOURCE_PATH = "/.well-known/oauth-protected-resource"
 
 
+def resource_metadata_urls(url: str) -> list[str]:
+    """Where RFC 9728 puts a protected resource's metadata: at the endpoint's path, then the root."""
+    parts = urlsplit(url)
+    origin = f"{parts.scheme}://{parts.netloc}"
+    path = parts.path.rstrip("/")
+    found = [f"{origin}{PROTECTED_RESOURCE_PATH}{path}"] if path else []
+    return [*found, f"{origin}{PROTECTED_RESOURCE_PATH}"]
+
+
+def issuer_metadata_urls(issuer: str) -> list[str]:
+    """Where an authorization server's metadata is: before the issuer's path (RFC 8414), or after
+    it (OpenID Connect Discovery)."""
+    parts = urlsplit(issuer)
+    origin = f"{parts.scheme}://{parts.netloc}"
+    path = parts.path.rstrip("/")
+    found = [f"{origin}{known}{path}" for known in OAUTH_PATHS]
+    return [*found, f"{origin}{path}{OAUTH_PATHS[1]}"] if path else found
+
+
 async def _protected_resource(site: Site) -> tuple[Page, dict[str, Any] | None]:
+    """The metadata of what the site protects: its own, else that of the MCP server its card names.
+
+    A product's MCP server often has a host of its own, and RFC 9728 has the metadata served
+    there, never on the website. It counts only when it is that server's: its `resource` must be
+    the endpoint the card names.
+    """
     page = await site.get(PROTECTED_RESOURCE_PATH, accept=JSON_ACCEPT)
-    return page, json_object(page)
+    body = json_object(page)
+    if body is not None:
+        return page, body
+    surface = await _api_surface(site)
+    if surface["mcp_declared"]:
+        endpoint = surface["mcp_url"]
+        for url in resource_metadata_urls(endpoint):
+            named = await site.get(url, accept=JSON_ACCEPT)
+            body = json_object(named)
+            resource = body.get("resource") if body else None
+            if isinstance(resource, str) and resource.rstrip("/") == endpoint.rstrip("/"):
+                return named, body
+    return page, None
 
 
 async def _oauth_metadata(site: Site) -> tuple[Page | None, dict[str, Any] | None]:
-    """The authorization server's metadata: on the site, or where its protected resource says."""
+    """The authorization server's metadata: on the site, or where its protected resource says.
+
+    Metadata found through a protected resource must name the issuer it was asked for, as
+    RFC 8414 has a client check.
+    """
     pages = await asyncio.gather(*(site.get(path, accept=JSON_ACCEPT) for path in OAUTH_PATHS))
     for page in pages:
         body = json_object(page)
@@ -620,10 +661,10 @@ async def _oauth_metadata(site: Site) -> tuple[Page | None, dict[str, Any] | Non
     for issuer in servers[:2] if isinstance(servers, list) else []:
         if not isinstance(issuer, str) or not issuer.startswith("https://"):
             continue
-        for path in OAUTH_PATHS:
-            page = await site.get(issuer.rstrip("/") + path, accept=JSON_ACCEPT)
+        for url in issuer_metadata_urls(issuer):
+            page = await site.get(url, accept=JSON_ACCEPT)
             body = json_object(page)
-            if body is not None:
+            if body is not None and str(body.get("issuer", "")).rstrip("/") == issuer.rstrip("/"):
                 return page, body
     return None, None
 
@@ -645,7 +686,8 @@ async def oauth_metadata(site: Site) -> Outcome:
     if page is None or body is None:
         return failed(
             "No OAuth metadata at /.well-known/oauth-authorization-server or "
-            "/.well-known/openid-configuration.",
+            "/.well-known/openid-configuration, and no protected resource of the site names an "
+            "authorization server.",
             evidence=[site.absolute(path) for path in OAUTH_PATHS],
         )
     missing = [key for key in ("authorization_endpoint", "token_endpoint") if not body.get(key)]
@@ -715,7 +757,11 @@ async def oauth_scopes(site: Site) -> Outcome:
 async def oauth_protected_resource(site: Site) -> Outcome:
     page, body = await _protected_resource(site)
     if body is None:
-        return failed("No JSON at /.well-known/oauth-protected-resource.", evidence=[page.url])
+        return failed(
+            "No JSON at /.well-known/oauth-protected-resource, on the site or on the MCP server "
+            "its card names.",
+            evidence=[page.url],
+        )
     servers = body.get("authorization_servers")
     if body.get("resource") and isinstance(servers, list) and servers:
         return passed(
@@ -1100,9 +1146,6 @@ async def nlweb_ask(site: Site) -> Outcome:
     )
 
 
-_CLI_WORD = re.compile(r"\bCLI\b|command[- ]line", re.IGNORECASE)
-
-
 @check(
     id="cli-tool",
     layer="usability",
@@ -1111,7 +1154,8 @@ _CLI_WORD = re.compile(r"\bCLI\b|command[- ]line", re.IGNORECASE)
     audience="developers",
     why="Coding agents work in a terminal: a command-line tool is the way in they use first.",
     fix="Publish a command-line tool for the product on npm (@<brand>/cli) or PyPI "
-    "(<brand>-cli), with the product's homepage on your domain.",
+    "(<brand>-cli), with the product's homepage on your domain, and give its install command "
+    "where /llms.txt or the homepage names it.",
 )
 async def cli_tool(site: Site) -> Outcome:
     packages = await brand_packages(site)
@@ -1121,9 +1165,16 @@ async def cli_tool(site: Site) -> Outcome:
     if package:
         return passed(f"A command-line tool is published: {package.label}.")
     mentions = [await site.home(), await site.get("/llms.txt", accept="text/plain,*/*;q=0.8")]
-    for page in mentions:
-        text = page.document.text if page.is_html else page.text
-        if page.ok and _CLI_WORD.search(text):
+    texts = [page.document.text if page.is_html else page.text for page in mentions]
+    for page, text in zip(mentions, texts, strict=True):
+        installed = await installed_package(site, text) if page.ok else None
+        if installed:
+            return passed(
+                f"A command-line tool is published: {installed.label}, as {page.url} installs it.",
+                evidence=[page.url],
+            )
+    for page, text in zip(mentions, texts, strict=True):
+        if page.ok and CLI_WORD.search(text):
             return warned(
                 f"{page.url} mentions a command-line tool, but none of the brand is published "
                 "on npm or PyPI.",
