@@ -6,6 +6,22 @@
 
 # Changelog
 
+## 0.0.13
+
+- **OAuth is read where the specifications put it.** "OAuth authorization
+  server", "Scoped permissions" and "Protected resource metadata" follow the MCP
+  server a site's card names when the site has no metadata of its own: a server on
+  a host of its own publishes its metadata there (RFC 9728), and a website cannot
+  publish it in its place. It counts only when its `resource` is the endpoint the
+  card names, and the authorization server's metadata only when its `issuer` is
+  the one it was asked for (RFC 8414), each compared as written, and read at the address each of the two
+  specifications gives an issuer with a path.
+- **A command-line tool under any package name.** "Command-line tool" passes when
+  the homepage or `/llms.txt` names the tool and the command that installs it on
+  one line (on a page in HTML, in one block: `Document.lines`), and the registry
+  says the package is the brand's (on npm, with a `bin`). It is asked for even
+  when npm's search for the brand does not answer.
+
 ## 0.0.11
 
 - **A run by a model, with the engine's own tools** (`agent_ready.hosted`):
