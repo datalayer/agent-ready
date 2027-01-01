@@ -17,6 +17,11 @@ from html.parser import HTMLParser
 from typing import Any
 
 _SKIPPED = {"script", "style", "noscript", "template", "svg"}
+#: Elements whose text runs on with what is around them; any other starts a line of its own.
+_INLINE = frozenset(
+    "a abbr b bdi bdo cite code data del dfn em font i img input ins kbd label mark q s samp small "
+    "span strong sub sup time tt u var wbr".split()
+)
 
 
 @dataclass
@@ -45,6 +50,8 @@ class Document:
     title: str = ""
     lang: str = ""
     text: str = ""
+    #: The same text, a line for each block: a paragraph, a list item, a heading, a cell.
+    lines: list[str] = field(default_factory=list)
     headings: list[tuple[int, str]] = field(default_factory=list)
     #: `name` or `property` (lowercased) to content.
     meta: dict[str, str] = field(default_factory=dict)
@@ -93,6 +100,8 @@ class _Reader(HTMLParser):
         self.document = Document()
         self._skip = 0
         self._text: list[str] = []
+        self._blocks: list[list[str]] = [[]]
+        self._preformatted = 0
         self._capture: list[str] | None = None
         self._capture_tag = ""
         self._script_type = ""
@@ -149,6 +158,13 @@ class _Reader(HTMLParser):
             self._capture, self._capture_tag = [], tag
         if tag in _SKIPPED:
             self._skip += 1
+        if tag == "pre":
+            self._preformatted += 1
+        self._break(tag)
+
+    def _break(self, tag: str) -> None:
+        if tag not in _INLINE and not self._skip:
+            self._blocks.append([])
 
     def handle_endtag(self, tag: str) -> None:
         document = self.document
@@ -174,6 +190,9 @@ class _Reader(HTMLParser):
             elif text:
                 document.headings.append((int(tag[1]), text))
             self._capture = None
+        if tag == "pre" and self._preformatted:
+            self._preformatted -= 1
+        self._break(tag)
 
     def handle_data(self, data: str) -> None:
         if self._script is not None:
@@ -184,6 +203,9 @@ class _Reader(HTMLParser):
         in_title = self._capture is not None and self._capture_tag == "title"
         if not self._skip and not in_title:
             self._text.append(data)
+            first, *rest = data.split("\n") if self._preformatted else [data]
+            self._blocks[-1].append(first)
+            self._blocks.extend([line] for line in rest)
 
     def _read_json_ld(self, body: str) -> None:
         try:
@@ -206,4 +228,6 @@ def read_html(html: str) -> Document:
     except Exception:  # noqa: S110 - a malformed page still has what was read so far
         pass
     reader.document.text = " ".join(" ".join(reader._text).split())
+    lines = (" ".join("".join(block).split()) for block in reader._blocks)
+    reader.document.lines = [line for line in lines if line]
     return reader.document

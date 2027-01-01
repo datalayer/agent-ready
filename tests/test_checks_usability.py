@@ -550,6 +550,49 @@ async def test_cli_tool_does_not_take_an_sdk_for_a_command_line_tool(make_site):
     assert (await run("cli-tool", site)).status == "warning"
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<p>We have a CLI.</p><p>The SDK: <code>pip install exa</code></p>",
+        "<ul><li>We have a CLI</li><li>The SDK: pip install exa</li></ul>",
+        "We have a CLI.<br>The SDK: pip install exa",
+        "<pre>We have a CLI\npip install exa</pre>",
+    ],
+)
+async def test_cli_tool_reads_a_page_block_by_block(make_site, body):
+    home = f"<html><body>{body}</body></html>"
+    routes = {"/": home, NPM_SEARCH: npm(), "/pypi/exa/json": PYPI_OWNED}
+    assert (await run("cli-tool", make_site(routes))).status == "warning"
+
+
+async def test_cli_tool_reads_a_block_whole_whatever_is_marked_in_it(make_site):
+    home = "<html><body><p>The <b>CLI</b>: <code>pip install <i>exa</i></code></p></body></html>"
+    routes = {"/": home, NPM_SEARCH: npm(), "/pypi/exa/json": PYPI_OWNED}
+    assert (await run("cli-tool", make_site(routes))).status == "pass"
+
+
+async def test_cli_tool_asks_for_the_named_package_when_npm_search_does_not_answer(make_site):
+    routes = cli_site("The CLI: `pip install exa`", **{"/pypi/exa/json": PYPI_OWNED})
+    del routes[NPM_SEARCH]
+    assert (await run("cli-tool", make_site(routes))).status == "pass"
+
+
+async def test_cli_tool_asks_nobody_in_site_only_mode(make_site, monkeypatch):
+    monkeypatch.setenv("AGENT_READY_SITE_ONLY", "1")
+    site = make_site(cli_site("The CLI: `pip install exa`", **{"/pypi/exa/json": PYPI_OWNED}))
+    assert (await run("cli-tool", site)).status == "na"
+    assert not [path for _, path, _ in site.seen if "pypi" in path or "/-/v1/search" in path]
+
+
+async def test_cli_tool_takes_a_package_of_one_character(make_site):
+    project = {"info": {**PYPI_OWNED["info"], "name": "q"}}
+    site = make_site(cli_site("The CLI: `pip install q`", **{"/pypi/q/json": project}))
+    assert (await run("cli-tool", site)).status == "pass"
+    package = {"name": "q", "homepage": "https://example.com", "bin": {"q": "cli.js"}}
+    site = make_site(cli_site("The CLI: `npx q`", **{"/q/latest": package}))
+    assert (await run("cli-tool", site)).status == "pass"
+
+
 async def test_a_package_in_the_brand_github_organization_counts(make_site):
     project = {
         "info": {
@@ -615,13 +658,17 @@ async def test_oauth_follows_the_mcp_server_the_card_names(make_site, check_id):
 
 
 @pytest.mark.parametrize("check_id", ["oauth-metadata", "oauth-scopes", "oauth-protected-resource"])
-async def test_oauth_metadata_of_another_resource_does_not_count(make_site, check_id):
-    site = make_site(hosted_mcp(resource="https://other.example.net/mcp"))
+@pytest.mark.parametrize(
+    "resource", ["https://other.example.net/mcp", "https://mcp.example.net/mcp/"]
+)
+async def test_oauth_metadata_of_another_resource_does_not_count(make_site, check_id, resource):
+    site = make_site(hosted_mcp(resource=resource))
     assert (await run(check_id, site)).status == "fail"
 
 
-async def test_oauth_metadata_of_another_issuer_does_not_count(make_site):
-    site = make_site(hosted_mcp(issuer="https://other.example.net"))
+@pytest.mark.parametrize("issuer", ["https://other.example.net", "https://auth.example.net/oauth/"])
+async def test_oauth_metadata_of_another_issuer_does_not_count(make_site, issuer):
+    site = make_site(hosted_mcp(issuer=issuer))
     assert (await run("oauth-metadata", site)).status == "fail"
 
 

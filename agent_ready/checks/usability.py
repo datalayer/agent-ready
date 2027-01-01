@@ -627,7 +627,7 @@ async def _protected_resource(site: Site) -> tuple[Page, dict[str, Any] | None]:
 
     A product's MCP server often has a host of its own, and RFC 9728 has the metadata served
     there, never on the website. It counts only when it is that server's: its `resource` must be
-    the endpoint the card names.
+    the endpoint the card names, character for character (RFC 9728, section 3.3).
     """
     page = await site.get(PROTECTED_RESOURCE_PATH, accept=JSON_ACCEPT)
     body = json_object(page)
@@ -639,8 +639,7 @@ async def _protected_resource(site: Site) -> tuple[Page, dict[str, Any] | None]:
         for url in resource_metadata_urls(endpoint):
             named = await site.get(url, accept=JSON_ACCEPT)
             body = json_object(named)
-            resource = body.get("resource") if body else None
-            if isinstance(resource, str) and resource.rstrip("/") == endpoint.rstrip("/"):
+            if body is not None and body.get("resource") == endpoint:
                 return named, body
     return page, None
 
@@ -648,8 +647,8 @@ async def _protected_resource(site: Site) -> tuple[Page, dict[str, Any] | None]:
 async def _oauth_metadata(site: Site) -> tuple[Page | None, dict[str, Any] | None]:
     """The authorization server's metadata: on the site, or where its protected resource says.
 
-    Metadata found through a protected resource must name the issuer it was asked for, as
-    RFC 8414 has a client check.
+    Metadata found through a protected resource must name the issuer it was asked for,
+    character for character, as RFC 8414 (section 3.3) has a client check.
     """
     pages = await asyncio.gather(*(site.get(path, accept=JSON_ACCEPT) for path in OAUTH_PATHS))
     for page in pages:
@@ -664,7 +663,7 @@ async def _oauth_metadata(site: Site) -> tuple[Page | None, dict[str, Any] | Non
         for url in issuer_metadata_urls(issuer):
             page = await site.get(url, accept=JSON_ACCEPT)
             body = json_object(page)
-            if body is not None and str(body.get("issuer", "")).rstrip("/") == issuer.rstrip("/"):
+            if body is not None and body.get("issuer") == issuer:
                 return page, body
     return None, None
 
@@ -1159,22 +1158,27 @@ async def nlweb_ask(site: Site) -> Outcome:
 )
 async def cli_tool(site: Site) -> Outcome:
     packages = await brand_packages(site)
-    if not packages.asked:
-        return not_applicable("The public registries (npm, PyPI) were not asked.")
     package = packages.cli
     if package:
         return passed(f"A command-line tool is published: {package.label}.")
+    if not site.asks_outside:
+        return not_applicable("The public registries (npm, PyPI) were not asked.")
     mentions = [await site.home(), await site.get("/llms.txt", accept="text/plain,*/*;q=0.8")]
-    texts = [page.document.text if page.is_html else page.text for page in mentions]
-    for page, text in zip(mentions, texts, strict=True):
-        installed = await installed_package(site, text) if page.ok else None
+    # What npm's search does not know, or did not answer, the site may say itself.
+    texts = [page.document.lines if page.is_html else page.text.splitlines() for page in mentions]
+    for page, lines in zip(mentions, texts, strict=True):
+        installed = await installed_package(site, lines) if page.ok else None
         if installed:
             return passed(
                 f"A command-line tool is published: {installed.label}, as {page.url} installs it.",
                 evidence=[page.url],
             )
-    for page, text in zip(mentions, texts, strict=True):
-        if page.ok and CLI_WORD.search(text):
+    if not packages.asked:
+        return not_applicable(
+            "npm did not answer, and the site names no package that installs one."
+        )
+    for page, lines in zip(mentions, texts, strict=True):
+        if page.ok and any(CLI_WORD.search(line) for line in lines):
             return warned(
                 f"{page.url} mentions a command-line tool, but none of the brand is published "
                 "on npm or PyPI.",

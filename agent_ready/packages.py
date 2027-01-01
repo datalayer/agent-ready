@@ -43,7 +43,7 @@ OFFICIAL_WEBSITE = "P856"
 _SUFFIX_LABELS = frozenset({"co", "com", "org", "net", "ac", "gov", "edu"})
 #: What a page calls a command-line tool.
 CLI_WORD = re.compile(r"\bCLI\b|command[- ]line", re.IGNORECASE)
-_NAME = r"(@?[A-Za-z0-9][A-Za-z0-9._/-]*[A-Za-z0-9])"
+_NAME = r"(@?[A-Za-z0-9](?:[A-Za-z0-9._/-]*[A-Za-z0-9])?)"
 _PYPI_INSTALL = re.compile(
     rf"\b(?:pip3? install|pipx install|pipx run|uv tool install|uv pip install|uvx) {_NAME}"
 )
@@ -174,18 +174,18 @@ def _npm_package(data: Any, brand: str, domain: str) -> Package | None:
     return Package("npm", name, str(data.get("description") or ""))
 
 
-async def installed_package(site: Site, text: str) -> Package | None:
+async def installed_package(site: Site, lines: list[str]) -> Package | None:
     """The brand's package a page installs its command-line tool with.
 
     A tool is often published under a name that does not say what it is (`acme`, not `acme-cli`):
     the site says it, where it names the command-line tool and the command that installs it on
-    one line. The registry is then asked whether the package exists and is the brand's.
+    one line (on a page in HTML, in one block). The registry is then asked whether the package exists and is the brand's.
     """
     brand = brand_of(site.domain)
     if not brand or not site.asks_outside:
         return None
     asked: list[tuple[str, str]] = []
-    for line in text.splitlines():
+    for line in lines:
         if CLI_WORD.search(line):
             asked += [("PyPI", name) for name in _PYPI_INSTALL.findall(line)]
             asked += [("npm", name) for name in _NPM_INSTALL.findall(line)]
